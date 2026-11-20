@@ -69,7 +69,9 @@ export function readSkillInstructions(files) {
   for (const mention of mentions) {
     if ((mention[1] ?? mention[2]) !== command[1]) throw new Error('Conflicting npm commands in skill bundle')
   }
-  return { testScript: command[1], reference: path }
+  const label = 'npm run ' + command[1]
+  const start = command.index + command[0].indexOf(label)
+  return { testScript: command[1], reference: path, passage: { file: path, label, span: [start, start + label.length] } }
 }
 
 async function writeSkillDirectory(files, outputParent) {
@@ -93,7 +95,9 @@ export async function openSkillAgent({ repoDir, storeDir, createSkill = createRe
     ...store, judge,
     async generate(context) {
       const { files, testScript, source } = await readTestSources(repoDir)
-      return { ...await createSkill({ ...context, files, testScript }), source }
+      const bundle = await createSkill({ ...context, files, testScript })
+      const { passage } = readSkillInstructions(bundle.files)
+      return { ...bundle, source, passages: [passage] }
     },
     async assess({ artifact }) {
       const { source } = await readTestSources(repoDir)
@@ -180,10 +184,17 @@ export async function runSkillBenchmark({ directory, createSkill = createReposit
   const current = await follow(nextAgent)
 
   const reader = await openSkillAgent({ repoDir, storeDir, judge })
-  let pinned
+  let pinned, commandEvidence
   try {
     pinned = await reader.read({ scope, id: first.id, revision: first.revision })
     assert.deepEqual(pinned, first)
+    const result = await reader.search({ scope, kind: 'skill', intent: 'test:contracts' })
+    const hit = result.candidates.find(item => item.id === revised.id && item.revision === revised.revision)
+    assert.ok(hit, 'The revised command must lead to the current skill')
+    const pointer = hit.passages.find(passage => passage.label === 'npm run test:contracts')
+    assert.ok(pointer)
+    commandEvidence = { ...pointer, revision: hit.revision, text: await reader.read(hit, pointer) }
+    assert.equal(commandEvidence.text, current.command)
   } finally {
     await reader.close()
   }
@@ -194,5 +205,5 @@ export async function runSkillBenchmark({ directory, createSkill = createReposit
   assert.notEqual(revised.source.fingerprint, first.source.fingerprint)
   assert.equal(original.command, 'npm run test')
   assert.equal(current.command, 'npm run test:contracts')
-  return { repoDir, storeDir, skillDir: current.skillDir, visits, generations, original, current, pinnedRevision: pinned.revision }
+  return { repoDir, storeDir, skillDir: current.skillDir, visits, generations, original, current, commandEvidence, pinnedRevision: pinned.revision }
 }

@@ -171,6 +171,19 @@ The example uses lexical search. For hybrid search, pass `{ embed, dimensions }`
 
 A search requires a scope and either a key or an intent. A key selects a single identity within that scope. Optional kind and catalog constraints apply to both paths. The snapshot contains one record per scope and ID. Set `state: 'pending'` to advertise work in progress. Replace the snapshot when the source changes.
 
+### Find a capability inside a reference file
+
+When publishing a skill or component, the author can name a public symbol or command and give its location in the artifact. This draft identifies a helper in a provider reference.
+
+```js
+const file = 'references/hooks.md'
+const line = 'Use verifyDeliveryMac to authenticate the event.'
+const files = { [file]: line }
+const passages = [{ label: 'verifyDeliveryMac', file, span: [0, line.length] }]
+```
+
+Include `files` and `passages` in the generator result or CAS draft. The validator checks each label against its file and UTF-16 offsets. Orama indexes the labels alongside the artifact description. A symbol lookup returns the parent revision and up to two passage references. The shortlist still fits the configured token budget. Request the text with `library.read(candidate, passage)` or send the ID, revision, file and span to the MCP `inspect` tool. The optional intent judge can also inspect a named passage before it selects an artifact. A read that exceeds the remaining evidence budget returns uncertainty. After a revision replaces a command, a fresh search finds the replacement and a pinned read still opens the old instructions.
+
 ## Let a judge select
 
 Use the caller's agent, or pass a decision client that you already use. For example:

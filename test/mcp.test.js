@@ -81,3 +81,29 @@ test('independent MCP clients complete the json-render and repository skill benc
   assert.equal(skill.generations, 2)
   assert.equal(skill.current.command, 'npm run test:contracts')
 })
+
+test('an MCP agent finds a symbol inside a reference file and fetches its pinned passage', async t => {
+  const { createDryrag } = await import('dryrag')
+  const { createStorage } = await import('unstorage')
+  const library = createDryrag({ storage: createStorage(), withClaim: (_ref, work) => work(), validate() {} })
+  const server = createDryragMcpServer({ library, scope: 'providers', evidenceTokens: 500 })
+  const client = new Client({ name: 'inspection-test', version: '1' })
+  const [host, peer] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(host), client.connect(peer)])
+  t.after(async () => { await client.close(); await server.close() })
+  const file = 'references/provider.md'
+  const line = 'Use verifyDeliveryMac to authenticate the event.'
+  const text = 'Private setup instructions.\n' + line
+  const span = [text.indexOf(line), text.length]
+  const created = await call(client, 'cas', { id: 'guide', expected: null, artifact: {
+    kind: 'skill', description: 'Handle an incoming notification', files: { [file]: text },
+    passages: [{ file, label: 'verifyDeliveryMac', span }]
+  } })
+  const found = await call(client, 'search', { intent: 'verifyDeliveryMac' }, 500)
+  const [hit] = found.candidates
+  assert.equal(hit.revision, created.ref.revision)
+  assert.doesNotMatch(JSON.stringify(found), /Private setup instructions/)
+  const [pointer] = hit.passages
+  assert.equal(await call(client, 'inspect', { id: hit.id, revision: hit.revision,
+    file: pointer.file, span: pointer.span }, 500), line)
+})

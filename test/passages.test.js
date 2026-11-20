@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createStorage } from 'unstorage'
+import { createDryrag } from 'dryrag'
+
+const scope = 'integrations'
+const file = 'references/hooks.md'
+const symbols = ['formatEnvelope', 'decodePayload', 'verifyDeliveryMac']
+function makeDraft(entries) {
+  const lines = entries.map(label => 'Use ' + label + ' with the incoming delivery.')
+  const body = 'Private deployment note.\n' + lines.join('\n')
+  return { kind: 'skill', description: 'Handle a notification',
+    files: { [file]: body }, passages: lines.map((line, i) => ({
+      file, label: entries[i], span: [body.indexOf(line), body.indexOf(line) + line.length]
+    })) }
+}
+
+test('find and inspect a symbol present only inside a pinned skill reference', async () => {
+  const storage = createStorage()
+  const library = createDryrag({ storage, withClaim: (_identity, run) => run(), validate() {} })
+  const put = (id, expected, content) => library.cas({ scope, id, expected, artifact: content })
+  const first = (await put('delivery', null, makeDraft(symbols))).artifact
+  await put('calendar', null, makeDraft(['updateCalendar']))
+  const query = { scope, kind: 'skill', intent: 'verifyDeliveryMac' }
+  const before = await library.search(query)
+  assert.deepEqual(before.candidates.map(item => item.id), ['delivery'])
+  const [hit] = before.candidates
+  assert.deepEqual(hit.passages.map(p => p.label), [query.intent])
+  assert.doesNotMatch(JSON.stringify(before), /Private deployment note/)
+  const inspector = createDryrag({ storage, judge: async ({ candidates, inspect }) => {
+    const { id, passages } = candidates[0]
+    assert.equal(await inspect({ id, ...passages[0] }), 'Use verifyDeliveryMac with the incoming delivery.')
+    return { action: 'select', id }
+  } })
+  assert.equal((await inspector.search(query)).match.revision, first.revision)
+  const bad = makeDraft(['verifyDeliveryMac'])
+  bad.passages[0].span = [0, 3]
+  await assert.rejects(put('delivery', first.revision, bad), /passage/i)
+  assert.equal((await library.read({ scope, id: 'delivery' })).revision, first.revision)
+  const next = (await put('delivery', first.revision, makeDraft(['verifyWebhookSignature']))).artifact
+  assert.deepEqual((await library.search(query)).candidates, [])
+  assert.equal((await library.search({ ...query, intent: 'verifyWebhookSignature' })).candidates[0].revision, next.revision)
+  assert.match(await library.read(hit, hit.passages[0]), /verifyDeliveryMac/)
+})
+
+test('a small budget retains the candidate, and a delayed external index cannot invent a passage', async () => {
+  const storage = createStorage()
+  const library = createDryrag({ storage, withClaim: (_ref, work) => work(), validate() {} })
+  const { artifact } = await library.cas({ scope, id: 'delivery', expected: null, artifact: makeDraft(symbols) })
+  const query = { scope, intent: 'verifyDeliveryMac' }
+  const { passages, ...summary } = (await library.search(query)).candidates[0]
+  const budget = JSON.stringify([summary]).length
+  const small = createDryrag({ storage, countTokens: text => text.length, evidenceTokens: budget })
+  assert.deepEqual((await small.search(query)).candidates, [summary])
+
+  const retrieval = { retrieve: () => ({ candidates: [{ ...artifact, passages: [
+    { label: 'private', file: 'unpublished.md', span: [0, 5] }, ...passages
+  ] }], eligibleCount: 1 }) }
+  const external = createDryrag({ storage, retrieval })
+  assert.deepEqual((await external.search(query)).candidates[0].passages, passages)
+})
+
+test('the intent judge can inspect a pinned passage and abstains when that read exceeds its budget', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const storage = createStorage()
+  const writer = createDryrag({ storage, withClaim: (_identity, run) => run(), validate() {} })
+  const artifact = makeDraft(['verifyDeliveryMac'])
+  await writer.cas({ scope, id: 'hooks', expected: null, artifact })
+  const query = { scope, intent: 'verifyDelivery' }
+  const summary = (await writer.search(query)).candidates
+  async function run(budget) {
+    const calls = []
+    const client = { chat: { completions: { async create({ messages }) {
+      const data = JSON.parse(messages[1].content)
+      calls.push(data)
+      const answer = data.documentation ? { documentedCapability: 'Authenticate a delivery', supported: true } :
+        { decision: data.available ? data.available[0].passages[0].choice : 'specific' }
+      return { choices: [{ message: { content: JSON.stringify(answer) } }] }
+    } } } }
+    const library = createDryrag({ storage, judge: intentJudge(client, 'fixture'), evidenceTokens: budget,
+      countTokens: text => text.length })
+    const result = await library.search(query)
+    assert.doesNotMatch(JSON.stringify(calls), /Private deployment note/)
+    assert.ok(result.evidenceTokens <= budget)
+    return { result, calls }
+  }
+  const full = await run(1000)
+  assert.equal(full.result.action, 'reuse')
+  assert.equal(full.calls.length, 3)
+  assert.equal(full.calls.at(-1).documentation, 'Use verifyDeliveryMac with the incoming delivery.')
+  const capped = await run(JSON.stringify(summary).length)
+  assert.equal(capped.result.action, 'needs-context')
+  assert.equal(capped.calls.length, 2)
+})
+
+test('live intent judge checks a requested delivery channel against its source', {
+  skip: !process.env.DRYRAG_LOCAL_URL && 'Set DRYRAG_LOCAL_URL and DRYRAG_LOCAL_MODEL to run the local judge'
+}, async () => {
+  const { default: OpenAI } = await import('openai')
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const endpoint = new URL(process.env.DRYRAG_LOCAL_URL)
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname))
+  const client = new OpenAI({ baseURL: endpoint.href, apiKey: 'local', maxRetries: 0 })
+  const judge = intentJudge(client, process.env.DRYRAG_LOCAL_MODEL)
+  let inspections = 0
+  const app = createDryrag({ storage: createStorage(), withClaim: (_ref, run) => run(), validate() {},
+    judge: args => judge({ ...args, inspect: pointer => { inspections++; return args.inspect(pointer) } }) })
+  const source = 'dispatchReceipt sends the message by email after the delivery is complete.'
+  await app.cas({ scope, id: 'dispatch-reference', expected: null, artifact: {
+    kind: 'skill', description: 'Reference for dispatch operations.', files: { [file]: source },
+    passages: [{ label: 'dispatchReceipt', file, span: [0, source.length] }]
+  } })
+  for (const [intent, expected] of [
+    ['Does dispatchReceipt support sending an email after delivery?', 'reuse'],
+    ['Can dispatchReceipt send an SMS to the driver before arrival?', 'needs-context']
+  ]) {
+    const result = await app.search({ scope, kind: 'skill', intent })
+    assert.equal(result.action, expected)
+    assert.ok(result.evidenceTokens <= 2000)
+  }
+  assert.equal(inspections, 2)
+})

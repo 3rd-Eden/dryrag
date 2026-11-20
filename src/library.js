@@ -3,7 +3,7 @@ import { digest, headKey, headPrefix, revisionKey } from './keys.js'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { countTokens } from 'gpt-tokenizer'
-import { artifactSummary } from './summary.js'
+import { artifactSummary, passageList } from './summary.js'
 import { createRetrieval } from './orama.js'
 
 const name = z.string().trim().min(1)
@@ -11,7 +11,7 @@ const ref = z.object({ scope: name, id: name, revision: z.uuid().optional() })
 const pinned = z.object({ id: name, revision: z.uuid() })
 const draft = z.object({
   description: name, files: z.record(name, z.string()).refine(files => Object.keys(files).length > 0),
-  entries: z.array(name).optional(), source: z.json().optional()
+  entries: z.array(name).optional(), passages: passageList.optional(), source: z.json().optional()
 })
 const assessment = z.object({
   state: z.enum(['fresh', 'stale', 'repair', 'unknown']), reason: name.optional()
@@ -51,7 +51,7 @@ export function createArtifactLibrary(options, createSearch) {
     return head?.state === 'pending' ? head.base : head
   }
 
-  async function read(input, excerpt) {
+  async function lookup(input) {
     let identity = ref.parse(input)
     let item
     if (publisher) item = await publisher.read(identity)
@@ -78,7 +78,12 @@ export function createArtifactLibrary(options, createSearch) {
         if (!item) throw new Error('Published revision unavailable')
       }
     }
-    if (!item || !excerpt) return item ?? null
+    return item ?? null
+  }
+
+  async function excerptText(input, excerpt) {
+    const item = await lookup(input)
+    if (!item) return null
     const { file, span } = z.object({
       file: name, span: z.tuple([z.int().nonnegative(), z.int().positive()]).optional()
     }).parse(excerpt)
@@ -86,8 +91,13 @@ export function createArtifactLibrary(options, createSearch) {
     const content = item.files[file]
     const [start, end] = span ?? [0, content.length]
     if (end < start) throw new RangeError('Invalid excerpt span')
-    const selected = content.slice(start, end)
-    if ((options.countTokens ?? countTokens)(JSON.stringify(selected)) > (options.evidenceTokens ?? 2000)) {
+    return content.slice(start, end)
+  }
+
+  async function read(input, excerpt) {
+    if (!excerpt) return lookup(input)
+    const selected = await excerptText(input, excerpt)
+    if (selected !== null && (options.countTokens ?? countTokens)(JSON.stringify(selected)) > (options.evidenceTokens ?? 2000)) {
       throw new RangeError('Excerpt exceeds evidence budget. Request a smaller span.')
     }
     return selected
@@ -110,7 +120,7 @@ export function createArtifactLibrary(options, createSearch) {
       key = candidates.get(key).alias
     }
     const visible = [...candidates.values()].filter(head => !head.alias)
-    const readExcerpt = options.readExcerpt ?? ((candidate, range) => read(candidate, range))
+    const readExcerpt = options.readExcerpt ?? excerptText
     // A delayed external index may rank old revisions. Only the authority can
     // establish absence, eligibility, and the revision visible to a caller.
     if (options.retrieval || key) {
@@ -121,7 +131,12 @@ export function createArtifactLibrary(options, createSearch) {
         const rows = await options.retrieval.retrieve(query)
         const current = new Map(eligible.map(row => [row.id, row]))
         return { eligibleCount: eligible.length, candidates: rows.candidates.filter(row => row.scope === scope &&
-          current.get(row.id)?.revision === row.revision).map(row => current.get(row.id)) }
+          current.get(row.id)?.revision === row.revision).map(row => {
+            const head = current.get(row.id)
+            if (!row.passages) return head
+            const passages = row.passages.filter(candidate => head.passages?.some(p => isDeepStrictEqual(p, candidate)))
+            return { ...head, passages }
+          }) }
       } }
       return createSearch({ ...options, readExcerpt, retrieval }).search({ ...request, key })
     }
@@ -155,6 +170,12 @@ export function createArtifactLibrary(options, createSearch) {
     const artifact = { ...draft.parse(content), ...identity, kind: name.parse(request.kind),
       ...(request.catalog && { catalog: name.parse(request.catalog) }), revision,
       parentRevision: previous?.revision ?? null }
+    for (const { label, file, span: [start, end] } of artifact.passages ?? []) {
+      if (!Object.hasOwn(artifact.files, file) || end > artifact.files[file].length ||
+          !artifact.files[file].slice(start, end).includes(label)) {
+        throw new Error('Passage must contain its label within the referenced file span')
+      }
+    }
     await validate({ request, artifact: structuredClone(artifact) })
     return artifact
   }

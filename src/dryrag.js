@@ -55,6 +55,9 @@ function createSearch({
             throw new Error('Retrieval returned an ineligible artifact')
           }
         }
+        // The host can request complete files separately. Offer at most the
+        // number of passage references that one resolution can inspect.
+        candidates = candidates.map(item => item.passages ? { ...item, passages: item.passages.slice(0, 2) } : item)
         if (rerank && candidates.length > 1) {
           const ids = await rerank({ intent, candidates: structuredClone(candidates) })
           const originals = new Map(candidates.map(item => [item.id, item]))
@@ -64,7 +67,11 @@ function createSearch({
           candidates = ids.map(id => originals.get(id))
         }
         const visible = []
-        for (const candidate of candidates.slice(0, limit)) {
+        for (let candidate of candidates.slice(0, limit)) {
+          while (candidate.passages?.length && !fits([...visible, candidate])) {
+            const { passages, ...summary } = candidate
+            candidate = passages.length > 1 ? { ...summary, passages: passages.slice(0, -1) } : summary
+          }
           if (!fits([...visible, candidate])) continue
           visible.push(candidate)
           const previous = offered.get(candidate.id)
@@ -107,6 +114,10 @@ function createSearch({
               return null
             }
             const excerpt = await readExcerpt(structuredClone(offered.get(id)), { file, span })
+            if (excerpt === null) {
+              exhausted = true
+              return null
+            }
             if (typeof excerpt !== 'string') throw new TypeError('Expected a text excerpt')
             if (!fits(excerpt)) {
               exhausted = true

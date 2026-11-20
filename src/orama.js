@@ -9,9 +9,11 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
   const schema = { scope: 'enum', kind: 'enum', catalog: 'enum', text: 'string' }
   if (embed) schema.vector = `vector[${dimensions}]`
   const index = create({ schema })
+  const passageIndex = artifacts.some(item => item.passages?.length)
+    ? create({ schema: { parent: 'enum', label: 'string', position: 'number' } }) : null
   for (let start = 0; start < artifacts.length; start += 32) {
     const batch = artifacts.slice(start, start + 32).map(item => artifactSummary.parse(item))
-    const texts = batch.map(item => [item.id, item.description, ...(item.entries ?? [])].join('\n'))
+    const texts = batch.map(item => [item.id, item.description, ...(item.entries ?? []), ...(item.passages ?? []).map(p => p.label)].join('\n'))
     const versions = batch.map(item => JSON.stringify([item.scope, item.id, item.revision, item.state]))
     if (embed) {
       const missing = []
@@ -33,6 +35,12 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
         for (const [j, i] of needed.entries()) vectors.set(versions[i], encoded[j])
         if (cache) await cache.setItems(needed.map((i, j) => ({ key: cacheKeys[i], value: encoded[j] })))
       }
+    }
+    if (passageIndex) {
+      const rows = batch.flatMap(item => (item.passages ?? []).map(({ label }, position) => ({
+        parent: JSON.stringify([item.scope, item.id]), label, position
+      })))
+      if (rows.length) await insertMultiple(passageIndex, rows)
     }
     await insertMultiple(index, batch.map((item, i) => {
       const id = JSON.stringify([item.scope, item.id])
@@ -70,7 +78,16 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
         Object.assign(params, { mode: 'hybrid', similarity: 0, vector: { property: 'vector', value } })
       }
       const { hits } = await search(index, params)
-      return { candidates: hits.map(hit => structuredClone(summaries.get(hit.id))), eligibleCount }
+      const candidates = await Promise.all(hits.map(async hit => {
+        const item = structuredClone(summaries.get(hit.id))
+        if (item.passages?.length) {
+          const matches = await search(passageIndex, { term: intent, properties: ['label'],
+            where: { parent: { eq: hit.id } }, limit: 2 })
+          item.passages = matches.hits.map(match => item.passages[match.document.position])
+        }
+        return item
+      }))
+      return { candidates, eligibleCount }
     }
   }
 }

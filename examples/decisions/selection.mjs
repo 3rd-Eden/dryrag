@@ -10,8 +10,8 @@ export function selection({ request, candidates }) {
   const { intent, scope, kind, catalog } = request
   const evidence = {
     request: { intent, scope, kind, catalog },
-    candidates: candidates.map(({ id, revision, scope, kind, catalog, description, entries, state }) => ({
-      id, revision, scope, kind, catalog, description, entries, state
+    candidates: candidates.map(({ id, revision, scope, kind, catalog, description, entries, passages, state }) => ({
+      id, revision, scope, kind, catalog, description, entries, passages, state
     }))
   }
   // Using separate labels lets an artifact be named "missing" or "needs-context".

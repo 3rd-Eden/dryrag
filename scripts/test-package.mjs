@@ -24,7 +24,7 @@ try {
     })
   }
   await cp(join(root, 'examples'), join(consumer, 'examples'), { recursive: true })
-  const tests = ['decisions.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'mcp.test.js', 'fixtures/mcp-host.mjs']
+  const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'mcp.test.js', 'fixtures/mcp-host.mjs']
   for (const path of tests) {
     const target = join(consumer, 'test', path)
     await mkdir(dirname(target), { recursive: true })
