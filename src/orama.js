@@ -1,0 +1,76 @@
+import { create, insertMultiple, search } from '@orama/orama'
+import { digest } from './keys.js'
+import { artifactSummary } from './summary.js'
+
+// Build one immutable snapshot. A new published revision replaces the snapshot.
+export async function createRetrieval(artifacts, { embed, dimensions = 384, vectors = new Map(), previousVectors, cache, embeddingModel } = {}) {
+  if (cache && !embeddingModel) throw new Error('Specify the embedding model and version for the vector cache')
+  const summaries = new Map()
+  const schema = { scope: 'enum', kind: 'enum', catalog: 'enum', text: 'string' }
+  if (embed) schema.vector = `vector[${dimensions}]`
+  const index = create({ schema })
+  for (let start = 0; start < artifacts.length; start += 32) {
+    const batch = artifacts.slice(start, start + 32).map(item => artifactSummary.parse(item))
+    const texts = batch.map(item => [item.id, item.description, ...(item.entries ?? [])].join('\n'))
+    const versions = batch.map(item => JSON.stringify([item.scope, item.id, item.revision, item.state]))
+    if (embed) {
+      const missing = []
+      for (const [i, version] of versions.entries()) {
+        if (previousVectors?.has(version)) vectors.set(version, previousVectors.get(version))
+        else missing.push(i)
+      }
+      const cacheKeys = cache && texts.map(text => 'dryrag:vectors:' + digest(JSON.stringify([embeddingModel, dimensions, text])))
+      if (cache && missing.length) {
+        const cached = new Map((await cache.getItems(missing.map(i => cacheKeys[i]))).map(row => [row.key, row.value]))
+        for (const i of missing) {
+          if (cached.get(cacheKeys[i])) vectors.set(versions[i], cached.get(cacheKeys[i]))
+        }
+      }
+      const needed = missing.filter(i => !vectors.has(versions[i]))
+      if (needed.length) {
+        const encoded = await embed(needed.map(i => texts[i]))
+        if (encoded?.length !== needed.length) throw new Error('Expected an embedding for each artifact')
+        for (const [j, i] of needed.entries()) vectors.set(versions[i], encoded[j])
+        if (cache) await cache.setItems(needed.map((i, j) => ({ key: cacheKeys[i], value: encoded[j] })))
+      }
+    }
+    await insertMultiple(index, batch.map((item, i) => {
+      const id = JSON.stringify([item.scope, item.id])
+      if (summaries.has(id)) throw new Error('Duplicate artifact ID in scope: ' + id)
+      summaries.set(id, item)
+      return {
+        id, text: texts[i], scope: item.scope, kind: item.kind, catalog: item.catalog ?? '',
+        ...(embed && { vector: vectors.get(versions[i]) })
+      }
+    }))
+  }
+
+  return {
+    remaining({ scope, kind, catalog, key, exclude, limit }) {
+      const seen = new Set(exclude)
+      return [...summaries.values()].filter(item => item.scope === scope && !seen.has(item.id) &&
+        (!kind || item.kind === kind) && (!catalog || item.catalog === catalog) && (!key || item.id === key)
+      ).slice(0, limit)
+    },
+    async retrieve({ scope, intent, key, kind, catalog }) {
+      if (key) {
+        const item = summaries.get(JSON.stringify([scope, key]))
+        const compatible = item && (!kind || item.kind === kind) && (!catalog || item.catalog === catalog)
+        const candidates = compatible ? [structuredClone(item)] : []
+        return { candidates, eligibleCount: candidates.length, exact: true }
+      }
+      const where = { scope: { eq: scope } }
+      if (kind) where.kind = { eq: kind }
+      if (catalog) where.catalog = { eq: catalog }
+      const { count: eligibleCount } = await search(index, { where, limit: 0 })
+      if (eligibleCount === 0) return { candidates: [], eligibleCount }
+      const params = { term: intent, properties: ['text'], where, limit: 12 }
+      if (embed) {
+        const [value] = await embed([intent])
+        Object.assign(params, { mode: 'hybrid', similarity: 0, vector: { property: 'vector', value } })
+      }
+      const { hits } = await search(index, params)
+      return { candidates: hits.map(hit => structuredClone(summaries.get(hit.id))), eligibleCount }
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "name": "dryrag",
+  "version": "0.0.0",
+  "description": "Find and reuse artifacts across agent runs.",
+  "keywords": [
+    "rag",
+    "artifact-reuse",
+    "retrieval",
+    "agents"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3rd-Eden/dryrag.git"
+  },
+  "license": "MIT",
+  "author": "Arnout Kazemier",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "eval:retrieval": "node evals/retrieval/run.mjs",
+    "eval:probe": "node evals/retrieval/probe.mjs",
+    "example:ui": "node examples/benchmarks.mjs ui",
+    "example:skill": "node examples/benchmarks.mjs skill",
+    "test:e2e": "node --test test/ui-e2e.test.js test/skill-e2e.test.js",
+    "test:packed": "node scripts/test-package.mjs"
+  },
+  "exports": {
+    ".": "./src/dryrag.js",
+    "./orama": "./src/orama.js",
+    "./decisions/openai": "./examples/decisions/openai.mjs",
+    "./decisions/jev": "./examples/decisions/jev.mjs",
+    "./disk": "./src/disk.js",
+    "./mcp": "./src/mcp.js",
+    "./etcd": "./src/etcd.js",
+    "./git": "./src/git.js",
+    "./decisions/intent": "./examples/decisions/intent.mjs"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "files": [
+    "src",
+    "examples/decisions",
+    "README.md"
+  ],
+  "dependencies": {
+    "@orama/orama": "^3.1.18",
+    "gpt-tokenizer": "^4.1.2",
+    "zod": "^4.6.7",
+    "p-retry": "^9.0.0"
+  },
+  "devDependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "@json-render/core": "^0.23.2",
+    "@json-render/react": "^0.23.2",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@typesafe-ai/sdk": "^0.7.0",
+    "etcd3": "^1.1.2",
+    "openai": "^7.61.0",
+    "proper-lockfile": "^4.1.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "simple-git": "^4.1.0",
+    "unstorage": "^2.0.0-beta.0",
+    "yaml": "^2.9.1"
+  },
+  "peerDependencies": {
+    "@typesafe-ai/sdk": "^0.7.0",
+    "proper-lockfile": "^4.1.2",
+    "unstorage": "^2.0.0-beta.0",
+    "simple-git": "^4.1.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "etcd3": "^1.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@typesafe-ai/sdk": {
+      "optional": true
+    },
+    "proper-lockfile": {
+      "optional": true
+    },
+    "unstorage": {
+      "optional": true
+    },
+    "simple-git": {
+      "optional": true
+    },
+    "@modelcontextprotocol/server": {
+      "optional": true
+    },
+    "etcd3": {
+      "optional": true
+    }
+  }
+}

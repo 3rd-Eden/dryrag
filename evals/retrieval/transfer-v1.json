@@ -1,0 +1,16 @@
+[
+  {"scope":"concierge","intent":"Our company backend must check that an inbound notification came from the real upstream sender. Find the guide.","expected":"webhook","action":"reuse"},
+  {"scope":"concierge","intent":"Which package shows the dinner guest count and the table they were assigned?","expected":"guests","action":"reuse"},
+  {"scope":"concierge","intent":"My traveler reports an unaccounted-for suitcase after landing. Open a tracing case.","expected":"bag-trace","action":"reuse"},
+  {"scope":"concierge","intent":"Retrieve the diners registered for an event and each person's meal preferences from a service.","expected":"guests-api","action":"reuse"},
+  {"scope":"concierge","intent":"Show me the entry hours and guest allowance for my lounge voucher.","expected":"lounge-pass","action":"reuse"},
+  {"scope":"concierge","intent":"What do I use to compare the card capture to the settlement batch?","expected":"reconcile","action":"reuse"},
+  {"scope":"rail","intent":"My commuter needs evidence of a rail delay for a compensation filing.","expected":"rail-delay-proof","action":"reuse"},
+  {"scope":"concierge","intent":"I need something having to do with restaurant reservations.","expected":null,"action":"needs-context"},
+  {"scope":"concierge","intent":"What do I do about my luggage?","expected":null,"action":"needs-context"},
+  {"scope":"concierge","intent":"What does our payment system support?","expected":null,"action":"needs-context"},
+  {"scope":"concierge","intent":"Call the backend to cancel an airport lounge membership.","expected":null,"action":"missing"},
+  {"scope":"concierge","intent":"Automatically rebook my entire hotel stay when my train is delayed.","expected":null,"action":"missing"},
+  {"scope":"concierge","intent":"Send every incoming air traveler a text with their baggage carousel number.","expected":null,"action":"missing"},
+  {"scope":"rail","intent":"Look up a restaurant's open seats for dinner for a party of five.","expected":null,"action":"missing"}
+]

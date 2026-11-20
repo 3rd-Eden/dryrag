@@ -1,0 +1,792 @@
+{
+  "artifacts": [
+    {
+      "id": "withdraw",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Reservation service interface. Withdraw an existing booking programmatically. Includes the required service credentials and the reversal operation.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "cancel-dialog",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Cancel reservation dialog. Display a confirmation prompt to the guest before cancelling a restaurant reservation.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "change",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Booking amendment interface. Move an existing reservation to a different time without releasing the table.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "availability",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Inventory service API. Read available restaurant slots for a requested date and party size.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "flight-card",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Flight departure card. Render the scheduled departure, gate, and delay using live flight state.",
+      "revision": "r1",
+      "catalog": "terminal-web"
+    },
+    {
+      "id": "arrivals",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Airport arrivals board. Display inbound flights, estimated touchdown and baggage carousel.",
+      "revision": "r1",
+      "catalog": "terminal-web"
+    },
+    {
+      "id": "flight-feed",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Flight status service interface. Subscribe to operational updates for aircraft departures and gate changes.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "boarding",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Boarding pass view. Show a passenger name, seat assignment and scannable boarding code.",
+      "revision": "r1",
+      "catalog": "terminal-web"
+    },
+    {
+      "id": "rebook",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Ticket reissue service. Change a passenger itinerary and calculate the fare difference.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "guests",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Reservation details view. Present the diner name, party size, and table number.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "guests-api",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Guest roster endpoint. List people attending a booked event and their meal preferences.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "refund",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Payment reversal API. Return a settled charge to the original card without changing the booking.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "webhook",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Webhook signing guide. Verify the authenticity of incoming event deliveries.",
+      "revision": "r1",
+      "catalog": "main",
+      "entries": [
+        "verifyDeliverySignature compares the X-Delivery-MAC signature with the HMAC of raw request bytes."
+      ]
+    },
+    {
+      "id": "notify",
+      "scope": "concierge",
+      "kind": "message",
+      "description": "Departure notification template. Send a passenger a message when the departure time changes.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "check-in",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Traveler check-in workflow. Confirm travel documents and issue a boarding pass.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "seat",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Seat selection view. Choose an open seat on an aircraft cabin map.",
+      "revision": "r1",
+      "catalog": "terminal-web"
+    },
+    {
+      "id": "kiosk-outbound",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Airport kiosk departures panel for the terminal's touch display. Show the departing aircraft, time, assigned gate and delay.",
+      "revision": "r1",
+      "catalog": "kiosk"
+    },
+    {
+      "id": "bag-trace",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Delayed baggage tracing service. Open a case for a checked suitcase missing at the destination.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "bags-received",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Baggage receipt view. Display the checked bag tag and baggage allowance on a passenger's phone.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "dining-wait",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Walk-in wait list view. Hosts can read the queue and estimated seating times for diners without bookings.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "invoice",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Restaurant receipt view. Present a final itemized bill with subtotal, tip and amount charged.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "dessert",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Restaurant menu importer. Load supplier menus and their translations.",
+      "revision": "r1",
+      "catalog": "main",
+      "entries": [
+        "decodeMenuLocale extracts the BCP 47 locale from a supplier's numbered menu file header."
+      ]
+    },
+    {
+      "id": "plate",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Meal selection form. A registered event attendee can choose a preferred meal.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "reconcile",
+      "scope": "concierge",
+      "kind": "skill",
+      "description": "Settlement reconciliation guide. Match a captured card transaction with a payout batch.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "lounge-pass",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Airport lounge voucher view. Show the lounge location, permitted entry window and guest entitlement.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "accessible-route",
+      "scope": "concierge",
+      "kind": "view",
+      "description": "Airport wayfinding display. Draw a wheelchair accessible route between a gate and a connecting gate.",
+      "revision": "r1",
+      "catalog": "terminal-web",
+      "state": "pending"
+    },
+    {
+      "id": "station-reversals",
+      "scope": "rail",
+      "kind": "skill",
+      "description": "Rail reservations service. Cancel a booked train berth and release the seat inventory.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "station-clock",
+      "scope": "rail",
+      "kind": "view",
+      "description": "Station departures screen. List each train's platform, destination and scheduled departure.",
+      "revision": "r1",
+      "catalog": "station"
+    },
+    {
+      "id": "rail-delay-proof",
+      "scope": "rail",
+      "kind": "skill",
+      "description": "Issue a railway delay certificate for a commuter's compensation claim.",
+      "revision": "r1",
+      "catalog": "main"
+    },
+    {
+      "id": "retired-food",
+      "scope": "rail",
+      "kind": "skill",
+      "description": "Group catering order API. Place a prepaid meal order for a train compartment.",
+      "revision": "r1",
+      "catalog": "main"
+    }
+  ],
+  "cases": [
+    {
+      "intent": "The guest emailed to cancel. What operation should our restaurant worker call to give up their booking?",
+      "scope": "concierge",
+      "expected": "withdraw",
+      "action": "reuse"
+    },
+    {
+      "intent": "Remove this table reservation using our server account.",
+      "scope": "concierge",
+      "expected": "withdraw",
+      "action": "reuse",
+      "kind": "skill"
+    },
+    {
+      "intent": "Our nightly job must relinquish unclaimed dinner bookings. Which service call does that?",
+      "scope": "concierge",
+      "expected": "withdraw",
+      "action": "reuse"
+    },
+    {
+      "intent": "Before the reservation disappears, put a keep-or-cancel choice in front of the diner.",
+      "scope": "concierge",
+      "expected": "cancel-dialog",
+      "action": "reuse"
+    },
+    {
+      "intent": "We need the confirmation step for a guest backing out of a table booking.",
+      "scope": "concierge",
+      "expected": "cancel-dialog",
+      "action": "reuse",
+      "kind": "view"
+    },
+    {
+      "intent": "I tapped cancel dinner by mistake. Can the screen ask me to confirm first?",
+      "scope": "concierge",
+      "expected": "cancel-dialog",
+      "action": "reuse"
+    },
+    {
+      "intent": "A party is running late. Shift their existing table from 7 to 7:30 in our booking system.",
+      "scope": "concierge",
+      "expected": "change",
+      "action": "reuse"
+    },
+    {
+      "intent": "Which service operation reschedules dinner while keeping the reservation intact?",
+      "scope": "concierge",
+      "expected": "change",
+      "action": "reuse"
+    },
+    {
+      "intent": "Edit the time on a table reservation we already hold.",
+      "scope": "concierge",
+      "expected": "change",
+      "action": "reuse",
+      "catalog": "main",
+      "kind": "skill"
+    },
+    {
+      "intent": "Before offering dinner times, fetch openings for five people this Friday.",
+      "scope": "concierge",
+      "expected": "availability",
+      "action": "reuse"
+    },
+    {
+      "intent": "Look up which reservation slots still have space for two tomorrow.",
+      "scope": "concierge",
+      "expected": "availability",
+      "action": "reuse"
+    },
+    {
+      "intent": "What can the server call to find a free table for lunch?",
+      "scope": "concierge",
+      "expected": "availability",
+      "action": "reuse",
+      "kind": "skill"
+    },
+    {
+      "intent": "Render KL617's current departure time and gate with our web terminal components.",
+      "scope": "concierge",
+      "expected": "flight-card",
+      "action": "reuse",
+      "catalog": "terminal-web"
+    },
+    {
+      "intent": "Put the outbound gate and minutes late on the flight details page.",
+      "scope": "concierge",
+      "expected": "flight-card",
+      "action": "reuse",
+      "kind": "view",
+      "catalog": "terminal-web"
+    },
+    {
+      "intent": "Use fresh flight data for the web page that tells me where and when my plane leaves.",
+      "scope": "concierge",
+      "expected": "flight-card",
+      "action": "reuse",
+      "catalog": "terminal-web"
+    },
+    {
+      "intent": "I'm picking someone up. Show the incoming plane's ETA and where their bags come out.",
+      "scope": "concierge",
+      "expected": "arrivals",
+      "action": "reuse"
+    },
+    {
+      "intent": "Inbound flights and reclaim belts on the terminal website, please.",
+      "scope": "concierge",
+      "expected": "arrivals",
+      "action": "reuse",
+      "catalog": "terminal-web"
+    },
+    {
+      "intent": "Put touchdown estimates for planes due in on the airport board.",
+      "scope": "concierge",
+      "expected": "arrivals",
+      "action": "reuse"
+    },
+    {
+      "intent": "Our server needs a stream of gate reassignments as they happen.",
+      "scope": "concierge",
+      "expected": "flight-feed",
+      "action": "reuse"
+    },
+    {
+      "intent": "Listen for airline departure updates in the background worker.",
+      "scope": "concierge",
+      "expected": "flight-feed",
+      "action": "reuse",
+      "kind": "skill"
+    },
+    {
+      "intent": "Which subscription fires when the outgoing flight changes gates?",
+      "scope": "concierge",
+      "expected": "flight-feed",
+      "action": "reuse"
+    },
+    {
+      "intent": "Pull up the passenger's scan code for the agent at the gate.",
+      "scope": "concierge",
+      "expected": "boarding",
+      "action": "reuse"
+    },
+    {
+      "intent": "I already checked in. Show the pass with my seat number.",
+      "scope": "concierge",
+      "expected": "boarding",
+      "action": "reuse",
+      "catalog": "terminal-web",
+      "kind": "view"
+    },
+    {
+      "intent": "Bring the document with my name, seat and boarding barcode back on screen.",
+      "scope": "concierge",
+      "expected": "boarding",
+      "action": "reuse"
+    },
+    {
+      "intent": "A traveler is moving to tomorrow's flight. How do we reissue the ticket and collect the difference?",
+      "scope": "concierge",
+      "expected": "rebook",
+      "action": "reuse"
+    },
+    {
+      "intent": "Exchange an existing ticket for a later itinerary with the new fare applied.",
+      "scope": "concierge",
+      "expected": "rebook",
+      "action": "reuse"
+    },
+    {
+      "intent": "Move the passenger onto another flight through the ticketing service.",
+      "scope": "concierge",
+      "expected": "rebook",
+      "action": "reuse",
+      "kind": "skill"
+    },
+    {
+      "intent": "The host has found the booking. Put the table assignment and the number of diners on screen.",
+      "scope": "concierge",
+      "expected": "guests",
+      "action": "reuse"
+    },
+    {
+      "intent": "Show the dinner reservation under Chen, including covers and table.",
+      "scope": "concierge",
+      "expected": "guests",
+      "action": "reuse",
+      "kind": "view"
+    },
+    {
+      "intent": "Which endpoint gives our caterer the attendee list with individual dietary selections?",
+      "scope": "concierge",
+      "expected": "guests-api",
+      "action": "reuse"
+    },
+    {
+      "intent": "Download the names and meal choices of everyone registered for the banquet.",
+      "scope": "concierge",
+      "expected": "guests-api",
+      "action": "reuse"
+    },
+    {
+      "intent": "The host overcharged us. Reverse the settled payment to my card and keep our dinner date.",
+      "scope": "concierge",
+      "expected": "refund",
+      "action": "reuse"
+    },
+    {
+      "intent": "Which service returns an already captured charge to its original payment method?",
+      "scope": "concierge",
+      "expected": "refund",
+      "action": "reuse",
+      "kind": "skill"
+    },
+    {
+      "intent": "Our handler has a raw callback payload and its X-Delivery-MAC. How do we check the sender?",
+      "scope": "concierge",
+      "expected": "webhook",
+      "action": "reuse"
+    },
+    {
+      "intent": "Where is verifyDeliverySignature documented?",
+      "scope": "concierge",
+      "expected": "webhook",
+      "action": "reuse"
+    },
+    {
+      "intent": "Send the existing passenger message about a revised takeoff time.",
+      "scope": "concierge",
+      "expected": "notify",
+      "action": "reuse",
+      "kind": "message"
+    },
+    {
+      "intent": "I need the wording we send travelers when a flight's departure time slips.",
+      "scope": "concierge",
+      "expected": "notify",
+      "action": "reuse"
+    },
+    {
+      "intent": "The traveler has a passport and a valid ticket. Which workflow can issue their pass before departure?",
+      "scope": "concierge",
+      "expected": "check-in",
+      "action": "reuse"
+    },
+    {
+      "intent": "Complete the passenger document checks and check them in.",
+      "scope": "concierge",
+      "expected": "check-in",
+      "action": "reuse",
+      "kind": "skill"
+    },
+    {
+      "intent": "Let me tap an available window seat on a diagram of the plane.",
+      "scope": "concierge",
+      "expected": "seat",
+      "action": "reuse"
+    },
+    {
+      "intent": "Put the interactive aircraft seat picker on our booking page.",
+      "scope": "concierge",
+      "expected": "seat",
+      "action": "reuse",
+      "kind": "view"
+    },
+    {
+      "intent": "Show the outbound gate, time and delay.",
+      "scope": "concierge",
+      "expected": "kiosk-outbound",
+      "action": "reuse",
+      "catalog": "kiosk",
+      "kind": "view"
+    },
+    {
+      "intent": "Use the terminal touch display to tell departing passengers where to go.",
+      "scope": "concierge",
+      "expected": "kiosk-outbound",
+      "action": "reuse",
+      "catalog": "kiosk"
+    },
+    {
+      "intent": "My checked suitcase didn't show up. Which service opens a tracing case?",
+      "scope": "concierge",
+      "expected": "bag-trace",
+      "action": "reuse"
+    },
+    {
+      "intent": "Help the ground agent file a missing luggage report for a passenger.",
+      "scope": "concierge",
+      "expected": "bag-trace",
+      "action": "reuse"
+    },
+    {
+      "intent": "Display the tag number for the bag I handed over at the counter.",
+      "scope": "concierge",
+      "expected": "bags-received",
+      "action": "reuse"
+    },
+    {
+      "intent": "Walk-ins keep asking how long it will take to seat them. Show the host's queue.",
+      "scope": "concierge",
+      "expected": "dining-wait",
+      "action": "reuse"
+    },
+    {
+      "intent": "The diners want to see the line items, tip and total from their meal.",
+      "scope": "concierge",
+      "expected": "invoice",
+      "action": "reuse"
+    },
+    {
+      "intent": "I need the helper called decodeMenuLocale.",
+      "scope": "concierge",
+      "expected": "dessert",
+      "action": "reuse"
+    },
+    {
+      "intent": "How do we read the BCP 47 tag carried in the header of a supplier menu file?",
+      "scope": "concierge",
+      "expected": "dessert",
+      "action": "reuse"
+    },
+    {
+      "intent": "Give each registered conference guest a form to pick their meal.",
+      "scope": "concierge",
+      "expected": "plate",
+      "action": "reuse"
+    },
+    {
+      "intent": "Find the settlement batch that includes this captured transaction.",
+      "scope": "concierge",
+      "expected": "reconcile",
+      "action": "reuse"
+    },
+    {
+      "intent": "Show my guest allowance and the hours I'm allowed into the airport lounge.",
+      "scope": "concierge",
+      "expected": "lounge-pass",
+      "action": "reuse"
+    },
+    {
+      "intent": "Show the step-free path from my arrival gate to the next gate.",
+      "scope": "concierge",
+      "expected": "accessible-route",
+      "action": "join",
+      "kind": "view",
+      "catalog": "terminal-web"
+    },
+    {
+      "intent": "Draw the wheelchair route for a connecting passenger between two gates.",
+      "scope": "concierge",
+      "expected": "accessible-route",
+      "action": "join"
+    },
+    {
+      "intent": "Release the overnight berth from a confirmed railway booking.",
+      "scope": "rail",
+      "expected": "station-reversals",
+      "action": "reuse"
+    },
+    {
+      "intent": "Display the trains leaving the station today with their platform numbers.",
+      "scope": "rail",
+      "expected": "station-clock",
+      "action": "reuse"
+    },
+    {
+      "intent": "Prepare the railway delay certificate the commuter needs to claim compensation.",
+      "scope": "rail",
+      "expected": "rail-delay-proof",
+      "action": "reuse"
+    },
+    {
+      "intent": "Handle my reservation.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "I have a question about my flight.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "Need something for guests.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "Help with a payment.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "Can you bring up the airport screen?",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "I need to sort out dinner.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "There's an issue with the bag.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "intent": "Show the departure gate and any delay for my outbound flight.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context",
+      "kind": "view"
+    },
+    {
+      "intent": "I need an operation on this restaurant booking.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "needs-context",
+      "kind": "skill"
+    },
+    {
+      "intent": "Split this dinner check evenly across three different credit cards.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Create a brand new dinner booking for four at eight tonight.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Email me when a fully booked restaurant table becomes available.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Let a traveler bid points for an upgrade to business class.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Check the live security screening queue time at each airport checkpoint.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Look up how much carbon the passenger's itinerary will emit.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Issue a duplicate passport for a traveler who lost it in transit.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Translate our restaurant's menu into Swahili using machine translation.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Retrieve the aircraft's maintenance sign-off before dispatch.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Issue a railway delay certificate to attach to a commuter compensation claim.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Find the card reversal API for a paid restaurant bill.",
+      "scope": "rail",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "intent": "Put the arriving flight and its baggage belt on screen.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing",
+      "kind": "view",
+      "catalog": "kiosk"
+    },
+    {
+      "intent": "Show the interactive map where I can pick my seat on the plane.",
+      "scope": "rail",
+      "expected": null,
+      "action": "missing",
+      "kind": "view",
+      "catalog": "station"
+    },
+    {
+      "intent": "I need an embeddable web form that opens a missing-suitcase tracing case.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing",
+      "kind": "view"
+    },
+    {
+      "intent": "Subscribe my backend to airport arrival baggage carousel changes.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing",
+      "kind": "skill"
+    },
+    {
+      "intent": "Send a message telling a diner their new table number.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing",
+      "kind": "message"
+    },
+    {
+      "intent": "On the kiosk, show my boarding barcode and assigned seat.",
+      "scope": "concierge",
+      "expected": null,
+      "action": "missing",
+      "kind": "view",
+      "catalog": "kiosk"
+    }
+  ]
+}

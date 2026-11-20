@@ -1,0 +1,225 @@
+# DRYRAG
+
+Find, reuse, and revise artifacts across agent runs. The repository includes two executable benchmarks for the artifact lifecycle. The separate retrieval gate measures whether a general-purpose judge selects the right artifact.
+
+## What the package owns
+
+DRYRAG owns the rules for reusing an artifact: identity, eligibility, evidence limits, freshness, conditional revision changes and publication. Add a function only when it enforces one of those rules or connects that rule to a dependency.
+
+Use existing Unstorage drivers, Orama, model clients, etcd leases, Git clients and MCP transports. The disk setup configures existing packages. The etcd transaction checks claim ownership and revisions together. The Git integration decides which revision belongs on a target branch or in a pull request. Use the host's configuration, logging, authentication and process runner. An existing MCP CLI can call the package. [Ownership policy](docs/plans/2026-11-19-2255-feat-dryrag-plan.md#ownership)
+
+## Run the end-to-end examples
+
+Use Node.js 26 and run `npm ci` in the checkout.
+
+| Command | What to inspect |
+| --- | --- |
+| `npm run example:ui` | An agent generates a json-render flight view. Another agent finds it and renders a different booking without generation. A later agent adds the missing party size to a restaurant reservation view. Open the resulting HTML files to compare the revisions. |
+| `npm run example:skill` | Agents generate and use a repository testing skill, reuse it after an unrelated edit, and refresh it after the repository's test command changes. Inspect the resulting `SKILL.md` and its testing reference. |
+| `npm run test:e2e` | Run both scenarios with their repeatable local generators and assert the outcomes. |
+
+The examples open a new agent and store handle on each visit. They use the same public `createDryrag({ storage, withClaim, judge, generate, assess, validate })` API. `resolve(request)` searches before generation and reports `created`, `reused`, or `revised` with a complete artifact. `read({ scope, id, revision })` retrieves the pinned files. The examples use the Unstorage disk driver and a per-artifact filesystem lock for callers sharing one local directory. Each benchmark starts with a new directory and prints its outputs.
+
+Generation and selection are separate inputs. By default the examples use deterministic host callbacks and domain-specific selection rules. The live mode exercises model-based **generation** with the same validation and reuse assertions. Select an OpenAI-compatible endpoint and run either example:
+
+```sh
+DRYRAG_GENERATION_MODEL=your-model DRYRAG_GENERATION_BASE_URL=http://127.0.0.1:8080/v1 npm run example:ui
+DRYRAG_GENERATION_MODEL=your-model DRYRAG_GENERATION_BASE_URL=http://127.0.0.1:8080/v1 npm run example:skill
+```
+
+For the OpenAI endpoint, use `OPENAI_API_KEY`. For another hosted endpoint, use `DRYRAG_GENERATION_API_KEY`. The model reads the [skill authoring instructions](examples/skills/create-repository-skill/SKILL.md) on each repository skill generation. To evaluate model-based selection as well, set `DRYRAG_EXAMPLE_JUDGE=openai` or `DRYRAG_EXAMPLE_JUDGE=jev` with the corresponding provider credentials. Hosted calls can incur charges. Invalid model output fails validation before publication. See the [implementation plan](docs/plans/2026-11-19-2255-feat-dryrag-plan.md) for distributed coordination and GitHub publication.
+
+## Use the artifact library
+
+To try this checkout in another project, run `npm pack` here and install the resulting tarball in the host. For local storage, also install `unstorage` and `proper-lockfile`. The same API accepts an existing Unstorage driver, a shared coordinator and a host model.
+
+```js
+import { createDryrag } from 'dryrag'
+import { openDiskStore } from 'dryrag/disk'
+
+const store = await openDiskStore('./artifacts')
+const library = createDryrag({ ...store, judge, assess, generate, validate })
+const request = { scope: 'booking', kind: 'ui', key: 'outbound-flights',
+  intent: 'Show outbound flights', catalog: 'web-v1' }
+
+const result = await library.resolve({ ...request, persist: 'background' })
+if (result.status === 'pending') {
+  serve(result.artifact)                    // validated, with a durable work reference
+  const publication = await result.persistence
+  console.log(publication.status)           // published, proposed, or conflict
+} else if (result.status === 'ready') {
+  serve(result.artifact)
+}
+await store.close()
+```
+
+The host supplies `generate({ request, previous, reason })` and `validate({ request, artifact })`. The generator returns a description and a map of file names to file contents. The validator throws if a revision fails its contract. The optional `assess({ request, artifact })` returns a state of `fresh`, `repair`, `stale`, or `unknown` and can include a reason. An unknown assessment leaves the decision with the caller.
+
+| Call | Outcome |
+| --- | --- |
+| `search({scope, intent, kind?, catalog?, key?})` | Retrieve bounded candidates and a suggested action. A pending match can be joined. |
+| `resolve(request)` | Wait for the stable identity's claim, recheck the current revision, then reuse or generate. The default waits for publication. Supply `selected: {id, revision, reason}` to use the host agent's reviewed choice. |
+| `check({scope,id,...sourceContext})` | Return the freshness state and observed revision. A missing ID returns `revision: null`. |
+| `cas({scope,id,expected,artifact})` | Validate and create when `expected` is null, or replace the specified current revision. A conflicting write returns the current revision. Include the kind and any catalog in the draft. |
+| `read({scope,id,revision?})` | Read the current or pinned revision. Supply `{file,span:[start,end]}` as a second argument for a bounded excerpt. Offsets count UTF-16 code units. |
+| `work({scope,id,revision})` | Inspect publication from another process. |
+| `resume({scope,id,revision})` | Retry an accepted revision after a publication error or process exit. |
+| `reconcile({scope,canonical,duplicate})` | Supply both observed `{id,revision}` references to alias compatible artifacts. Search returns the canonical ID. Historical reads of the duplicate still work. |
+
+Use a stable key when multiple agents might request the same output. Without one, a successful semantic match uses the stored ID. On a confirmed miss, a host can supply `identify({request})` to map typed domain inputs to a canonical ID across paraphrases, or propose a `createId` on one request. Otherwise DRYRAG derives an ID from the normalized intent, kind and catalog. Two differently worded simultaneous misses can still generate distinct IDs. On etcd or Git, pass a combined draft in the optional `artifact` field of `reconcile`. The host validates it and publication checks both observed revisions. On a local filesystem, CAS the merged revision first, then reconcile the duplicate against that revision. A concurrent edit causes a conflict.
+
+Background delivery occurs after validation and acceptance of the staged bytes. A live process must keep the persistence promise alive. On restart, pass the work reference to `resume`. A generator that crashes before acceptance can run again after its claim expires. Stale workers cannot advance a fenced head.
+
+The local disk configuration coordinates processes on one host. For networked workers, supply a transactional authority such as the etcd integration below. Every writer must use the same authority. The optional `blobs` setting sends immutable revision files to a separate shared Unstorage instance. A fresh agent needs access to both the authority and those files.
+
+For a live search service, pass `retrieval` to the library. DRYRAG checks the returned references against current, eligible heads. An empty or delayed index cannot authorize generation while eligible heads exist. The built-in Orama index supports `retrievalOptions: {embed, dimensions, cache, embeddingModel}`. Set `cache` to a persistent Unstorage instance and `embeddingModel` to the encoder's pinned ID and revision to reuse summary embeddings across processes. Each new query still gets its own embedding.
+
+
+### Share generation across processes
+
+Give each worker the same etcd cluster, namespace, and artifact key. Pass your existing `etcd3` client to `createEtcdStore`. The client supplies authentication, TLS, retries for transport errors, and lease renewal. DRYRAG decides which artifact identities must share a claim and which revisions the transaction must compare. [etcd3](https://github.com/microsoft/etcd3)
+
+```js
+import { Etcd3 } from 'etcd3'
+import { createDryrag } from 'dryrag'
+import { createEtcdStore } from 'dryrag/etcd'
+
+const client = new Etcd3({ hosts: process.env.ETCD_URL })
+const store = createEtcdStore(client, { namespace: 'acme-artifacts' })
+const library = createDryrag({ ...store, generate, assess, validate })
+
+try {
+  const result = await library.resolve({ scope: 'travel', kind: 'ui', key: 'flight' })
+  // Serve result.artifact when result.status is 'ready'.
+} finally {
+  client.close()
+}
+```
+
+The store uses a 30-second renewable lease and a five-minute claim wait by default. Use `ttl` (seconds) and `waitMs` (milliseconds) to change them. Lease expiry lets a second worker take over. If the first worker stopped before it staged its output, the new worker can generate again. Once DRYRAG accepts the staged revision, a new worker can finish publication from those bytes. Close the client after all background persistence promises settle.
+
+By default, this configuration stores each revision as a single JSON value in etcd. Pass a shared blob store for larger revisions. Keep serialized artifacts within the cluster request size limit. Use `DRYRAG_ETCD_URL=http://127.0.0.1:2379 node --test test/etcd.test.js` to run the tests against a disposable etcd v3 server. Each test creates and removes a separate namespace. The process pause test requires POSIX signals.
+
+### Publish to Git
+
+Use a dedicated repository with an existing target branch. Give Git a commit identity and credentials with the permissions for that branch. Install `simple-git` and `unstorage` for Git publication. For pull requests, supply an authenticated Octokit client with `rest.pulls` methods.
+
+```js
+import { createGitPublisher } from 'dryrag/git'
+
+const publisher = createGitPublisher({
+  remote: 'git@github.com:acme/artifacts.git',
+  branch: 'main',
+  mode: 'pull-request', // or 'direct'
+  owner: 'acme',
+  repo: 'artifacts',
+  octokit
+})
+```
+
+Each operation takes a fresh snapshot of the target branch. Use `publish({ artifact, expected })` with a validated immutable revision and the previous published revision, or `null` for a new ID. A direct writer retries a competing push and checks the current revision again. A pull request writer uses one branch per operation. A retry can recover a pushed branch or a pull request after the response is lost. `list({scope})` and `read({scope,id})` read the target branch. Proposed artifacts become visible there after merge. `read({scope,id,revision})` reads a pinned revision. A snapshot requires a temporary shallow clone and a network round trip per operation.
+
+`reconcile({scope,canonical,duplicate})` takes an ID and observed revision for each item, records an alias for compatible artifacts, and preserves the old revision. Direct mode checks both heads on each push attempt. Pull request mode includes both observed heads in the proposed commit. A change to either head causes a merge conflict with the default Git merge driver. A reviewer who overrides a conflict controls the content that goes into the target branch.
+
+The Git client does publication and the shared coordinator owns generation claims. Independent checkouts need the same authority to avoid duplicate generation.
+
+## Connect an MCP host
+
+Install `@modelcontextprotocol/server` in the host. Put this file next to the module that exports your configured library. Bind one authorized scope to each server. The SDK supplies the transport and tool validation.
+
+```js
+import { serveStdio } from '@modelcontextprotocol/server/stdio'
+import { createDryragMcpServer } from 'dryrag/mcp'
+import { library } from './booking-library.mjs'
+
+serveStdio(() => createDryragMcpServer({
+  library,
+  scope: 'bookings',
+  instructions: 'Search for an existing view. Inspect the selected revision before requesting a repair.'
+}))
+```
+
+Use a standard MCP client to start this module with Node. For example, run `npx mcporter list --stdio "node ./booking-mcp.mjs"` to list its tools. Add domain-specific inputs to `requestFields` as Zod fields. The host controls the scope, allowed operations and instructions.
+
+Use `search` to retrieve up to three summaries. Use `inspect` with the candidate ID, revision, file and UTF-16 span. Pass the selected ID, revision and reason to `resolve` in its `selected` field. Call `read` with the returned `ref` for complete delivery. With `persist: "background"`, poll `work` with the returned work reference and read the published revision. Use `resume` to retry an interrupted publication. Use `check` for freshness, `cas` for a conditional write and `reconcile` for an approved duplicate.
+
+The server limits each evidence response to 2,000 tokens by default. Configure this with `evidenceTokens`. Full delivery through `read` has a separate payload. The calling agent controls the total evidence across calls. [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+
+## Try a search
+
+Use Node.js 26. Run `npm ci` in this checkout, then run the following in an ESM file in the project or in the Node REPL.
+
+```js
+import { createDryrag } from 'dryrag'
+import { createRetrieval } from 'dryrag/orama'
+
+const retrieval = await createRetrieval([{
+  id: 'reservation-service', scope: 'booking', kind: 'skill', revision: 'r1',
+  description: 'Withdraw an existing restaurant booking through the service interface.',
+  entries: ['withdrawBooking']
+}])
+
+const rag = createDryrag({ retrieval })
+const result = await rag.search({ scope: 'booking', intent: 'withdrawBooking' })
+console.log(result.candidates)
+
+const selected = await rag.search({ scope: 'booking', key: 'reservation-service' })
+console.log(selected.action, selected.match.revision) // reuse r1
+```
+
+The example uses lexical search. For hybrid search, pass `{ embed, dimensions }` as the second argument to `createRetrieval`. The host's `embed(texts)` returns one number array per input, in order, for both indexing and querying. The benchmark uses a real local encoder and reranker. [Reference model setup](evals/retrieval/models.mjs)
+
+A search requires a scope and either a key or an intent. A key selects a single identity within that scope. Optional kind and catalog constraints apply to both paths. The snapshot contains one record per scope and ID. Set `state: 'pending'` to advertise work in progress. Replace the snapshot when the source changes.
+
+## Let a judge select
+
+Use the caller's agent, or pass a decision client that you already use. For example:
+
+```js
+import OpenAI from 'openai'
+import { openaiJudge } from 'dryrag/decisions/openai'
+
+const withJudge = createDryrag({ retrieval, judge: openaiJudge(new OpenAI()) })
+const answer = await withJudge.search({
+  scope: 'booking', kind: 'skill', intent: 'How do I cancel through the booking API?'
+})
+```
+
+For Jev, install `@typesafe-ai/sdk` and pass `jevJudge(new TypeSafeClient())`. Import the factory from `dryrag/decisions/jev`. The core package can run without model clients. [Jev example](examples/decisions/jev.mjs) · [OpenAI example](examples/decisions/openai.mjs)
+
+A custom `judge({ request, candidates, refine, inspect })` returns `{ action: 'select', id }`, `{ action: 'needs-context' }`, or `{ action: 'missing' }`. Each candidate identifies a revision. Only offered candidates can be selected. The judge can rewrite the intent once and inspect two excerpts via a host-supplied `readExcerpt(candidate, { file, span })` callback. The callback controls access to the file and returns a bounded excerpt for that revision. A host can supply `rerank({ intent, candidates })` to reorder the retrieved IDs before the top three reach the judge.
+
+The default cumulative evidence allowance is 2,000 tokens, measured on serialized candidate lists and excerpts. Configure `evidenceTokens` and supply a model-compatible `countTokens(text)` if the provider uses a tokenizer other than the default o200k_base. Prompts, request text, decision choices, and model output also consume provider tokens.
+
+| Search action | Meaning |
+| --- | --- |
+| `reuse` | The selected published revision fits the lookup. The caller still owns validation for its task. |
+| `join` | The selected record represents pending work. |
+| `needs-context` | Inspect the candidates, supply constraints, or ask a more specific question. |
+| `missing` | The key or eligible scope is empty, or the judge rejected every eligible record. |
+
+Provider and retrieval errors reject the call. A rejected partial shortlist stays inconclusive. The `omitted` field counts eligible records the judge or caller did not see. Search never invokes a generator.
+
+## Verify the package
+
+Run `npm test` for the library and Git fixtures. Run `npm run test:packed` to install the tarball in a temporary consumer and exercise both benchmark workflows with the official MCP client. For the live distributed tests, set `DRYRAG_ETCD_URL` to a disposable etcd v3 endpoint. Set `DRYRAG_ETCD_BIN` to the etcd executable to also run a leader-election and quorum-loss test against three temporary members on loopback.
+
+## Run the retrieval gate
+
+Run `npm test` for the package and provider contracts. Run `npm run eval:probe` for the 14 exploratory prompts. Run `npm run eval:retrieval` for frozen, independently labeled cases. The first model run downloads pinned quantized models. Set `ENCODER_PATH` and `RANKER_PATH` to use local copies.
+
+With no judge configured, the gate reports retrieval coverage and exits with a nonzero status because selection remains unverified. Choose one profile explicitly to measure both direct choice and reranked choice:
+
+```sh
+DRYRAG_JUDGE=openai npm run eval:retrieval
+DRYRAG_JUDGE=jev npm run eval:retrieval
+DRYRAG_JUDGE=local DRYRAG_LOCAL_URL=http://127.0.0.1:8080/v1 DRYRAG_LOCAL_MODEL=your-model npm run eval:retrieval
+```
+
+Hosted options use your configured API credentials and make billable calls. Set `DRYRAG_MODEL` to pin the hosted model. The loopback option accepts an OpenAI-compatible chat server with JSON-schema support. Output includes failed cases, recall, correct actions, evidence size, usage, latency, and gate status. Optional `DRYRAG_USD_PER_M_INPUT` and `DRYRAG_USD_PER_M_OUTPUT` estimate hosted fees at supplied rates. The gate exits nonzero when neither selection profile meets the quality targets.
+
+The held-out fixture has 30 records and 84 requests. Ground truth never enters the judge input. Keep these labels frozen for regression checks and use new unseen requests to validate changes informed by the results. [Held-out fixture](evals/retrieval/heldout-v1.json)
+
+To reproduce the two-stage intent judge, set `DRYRAG_JUDGE=local-intent`, `DRYRAG_PROFILE=direct`, `DRYRAG_LOCAL_URL` and `DRYRAG_LOCAL_MODEL`, then run `npm run eval:retrieval`. Set `DRYRAG_SUITE=transfer` for the 14 additional cases. A host can use `intentJudge(client, model)` from `dryrag/decisions/intent`. The first model call sees the task. A specific task reaches a second call with bounded candidate summaries. Use `verifyMisses: true` to inspect remaining candidates within the evidence budget. The reference profile still misses ambiguous requests. [Measured results and release criteria](docs/plans/2026-11-19-2255-feat-dryrag-plan.md#selection-experiments)
+
+Set `DRYRAG_EXAMPLE_JUDGE=local-intent` with the same loopback URL and model to use the intent judge for the UI and skill benchmarks. Set the generation variables as well to exercise model-based selection and generation in the same run.
