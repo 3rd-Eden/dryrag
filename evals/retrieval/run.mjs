@@ -12,9 +12,9 @@ import { embed, rankHits } from './models.mjs'
 
 const fixture = JSON.parse(await readFile(new URL('./heldout-v1.json', import.meta.url), 'utf8'))
 const suite = process.env.DRYRAG_SUITE ?? 'heldout'
-if (!['heldout', 'transfer'].includes(suite)) throw new Error('Expected DRYRAG_SUITE=heldout or transfer')
-if (suite === 'transfer') {
-  fixture.cases = JSON.parse(await readFile(new URL('./transfer-v1.json', import.meta.url), 'utf8'))
+if (!['heldout', 'transfer', 'clarification'].includes(suite)) throw new Error('Unknown DRYRAG_SUITE')
+if (suite !== 'heldout') {
+  fixture.cases = JSON.parse(await readFile(new URL('./' + suite + '-v1.json', import.meta.url), 'utf8'))
 }
 const retrieval = await createRetrieval(fixture.artifacts, { embed })
 const provider = process.env.DRYRAG_JUDGE ?? 'none'
@@ -106,7 +106,10 @@ for (const profile of profiles) {
     if (!ok && ['reuse', 'join'].includes(result.action)) wrongSelections++
     if (expected && result.action === 'needs-context') needlessAbstentions++
     if (action !== 'missing' && result.action === 'missing') wrongCreations++
-    if (!ok && judge) console.log(JSON.stringify({ profile, intent: request.intent, expected, action, actual: result.action, id: result.match?.id, reason: result.reason }))
+    if (judge && (!ok || process.env.DRYRAG_TRACE === '1')) console.log(JSON.stringify({
+      profile, request, expected, action, actual: result.action, id: result.match?.id, reason: result.reason,
+      ...(result.question && { question: result.question })
+    }))
   }
   latency.sort((a, b) => a - b)
   const meetsGate = !!judge && recalled / answerable.length >= 0.95 && correct / answerable.length >= 0.9 &&

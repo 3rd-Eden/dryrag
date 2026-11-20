@@ -1,0 +1,136 @@
+[
+  {
+    "scope": "concierge",
+    "intent": "My colleague left me a table booking to deal with.",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Open the terminal dashboard for me.",
+    "kind": "view",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "I have to do something about a guest payment.",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Use our reservation service for my table, please.",
+    "kind": "skill",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Put the outbound departure time and gate on a display.",
+    "kind": "view",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "I need to sort out a suitcase issue.",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Can I get some help with the seats?",
+    "action": "needs-context",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "In the web terminal, show the gate and lateness of a departing plane.",
+    "kind": "view",
+    "catalog": "terminal-web",
+    "action": "reuse",
+    "expected": "flight-card"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Put the outbound departure time and gate on a display.",
+    "kind": "view",
+    "catalog": "kiosk",
+    "action": "reuse",
+    "expected": "kiosk-outbound"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Keep my table but push dinner from seven to eight through the booking service.",
+    "kind": "skill",
+    "action": "reuse",
+    "expected": "change"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Please release my table by cancelling the reservation through the service.",
+    "kind": "skill",
+    "action": "reuse",
+    "expected": "withdraw"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Render the screen that asks the diner to confirm before we cancel.",
+    "kind": "view",
+    "action": "reuse",
+    "expected": "cancel-dialog"
+  },
+  {
+    "scope": "concierge",
+    "intent": "I need the guest-facing final check broken down by charge and tip.",
+    "kind": "view",
+    "action": "reuse",
+    "expected": "invoice"
+  },
+  {
+    "scope": "concierge",
+    "intent": "At baggage claim my checked suitcase never appeared. Start a tracing case.",
+    "kind": "skill",
+    "action": "reuse",
+    "expected": "bag-trace"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Let the passenger pick a vacant seat from a cabin diagram.",
+    "kind": "view",
+    "action": "reuse",
+    "expected": "seat"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Verify that the incoming event notification was signed by our upstream provider.",
+    "kind": "skill",
+    "action": "reuse",
+    "expected": "webhook"
+  },
+  {
+    "scope": "concierge",
+    "intent": "Generate a live exchange-rate quote for converting yen to dollars.",
+    "action": "missing",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Reissue a lost passport for the passenger at the border.",
+    "action": "missing",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Predict next quarter\u2019s restaurant energy bill.",
+    "action": "missing",
+    "expected": null
+  },
+  {
+    "scope": "concierge",
+    "intent": "Give the kitchen a live feed from the oven temperature sensors.",
+    "action": "missing",
+    "expected": null
+  }
+]
