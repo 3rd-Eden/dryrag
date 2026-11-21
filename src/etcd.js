@@ -1,6 +1,6 @@
 import { EtcdLockFailedError } from 'etcd3'
 import pRetry from 'p-retry'
-import { definePlugin } from './plugins.js'
+import { headPrefix } from './keys.js'
 
 /** Pass an etcd3 client shared by the application. The caller owns its connection. */
 export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs = 300_000 } = {}) {
@@ -60,9 +60,10 @@ export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs
     }
   }
 
-  return { storage, withClaim }
-}
+  // A single etcd range read observes the same commit for every head in the scope.
+  async function listHeads(scope) {
+    return Object.values(await data.getAll().prefix(headPrefix(scope)).json())
+  }
 
-export function etcdPlugin(client, options) {
-  return definePlugin({ name: 'etcd', provides: createEtcdStore(client, options) })
+  return { storage, withClaim, listHeads }
 }

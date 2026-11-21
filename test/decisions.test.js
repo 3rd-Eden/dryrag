@@ -28,7 +28,7 @@ test('Jev sends a bounded choice through the configured client and restores the 
       return Response.json({ answers: { artifact: { type: 'choice', choice: 'candidate_1' } } })
     }
   })
-  assert.deepEqual(await jevJudge(client)(input), { action: 'select', id: 'missing' })
+  assert.deepEqual(await jevJudge(client)(input), { action: 'select', id: 'missing', evidence: candidate.description })
 })
 
 test('OpenAI sends a JSON evidence part and preserves a supported miss', async () => {
@@ -68,7 +68,7 @@ test('intent judging asks about the goal before sending scoped candidate evidenc
   const question = 'What do you want to do with the booking?'
   const decisions = [
     { statedOutcome: 'Cancel a reservation', needsGoal: false, question: '' },
-    { decision: 'use/missing' }, { decision: 'none' },
+    { decision: 'use/missing' }, { documentedCapability: 'Withdraw a reservation', supported: true }, { decision: 'none' },
     { statedOutcome: '', needsGoal: true, question }
   ]
   const client = { chat: { completions: { async create(body) {
@@ -76,10 +76,100 @@ test('intent judging asks about the goal before sending scoped candidate evidenc
     return { choices: [{ message: { content: JSON.stringify(decisions.shift()) } }] }
   } } } }
   const judge = intentJudge(client, 'local-test')
-  assert.deepEqual(await judge(input), { action: 'select', id: 'missing' })
+  assert.deepEqual(await judge(input), { action: 'select', id: 'missing', evidence: 'Withdraw a reservation DELETE /reservations/:id' })
   assert.deepEqual(await judge(input), { action: 'missing' })
   assert.deepEqual(await judge({ ...input, request: { scope: 'booking', intent: 'Help me' } }), { action: 'needs-context', question })
-  assert.equal(requests.length, 4)
+  assert.equal(requests.length, 5)
   assert.equal(requests[0].available, undefined)
   assert.doesNotMatch(JSON.stringify(requests), /private caller context|full artifact/)
+})
+
+test('decision clients check the full request and reserve reply space before sending', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const budget = { contextTokens: 512, framingTokens: 128, countTokens: text => text.length }
+  const deny = () => assert.fail('Oversized request reached the model')
+  for (const judge of [
+    intentJudge({ chat: { completions: { create: deny } } }, 'fixture', undefined, budget),
+    jevJudge({ systemOne: deny }, 'fixture', undefined, budget),
+    openaiJudge({ decisions: { create: deny } }, 'fixture', undefined, budget)
+  ]) {
+    assert.deepEqual(await judge({ ...input, request: { ...request, intent: 'A'.repeat(1000) } }), { action: 'needs-context' })
+  }
+})
+
+test('hosted selectors can ask the caller to choose a supported catalog', async () => {
+  const context = { request, candidates: [{ ...candidate, catalog: 'console' }, { ...candidate, id: 'phone', catalog: 'mobile' }] }
+  const answer = { type: 'choice', name: 'artifact', choice: 'needs-target' }
+  for (const judge of [
+    jevJudge({ systemOne: async () => ({ answers: { artifact: answer } }) }),
+    openaiJudge({ decisions: { create: async () => ({ answers: [answer] }) } })
+  ]) {
+    const result = await judge(context)
+    assert.equal(result.action, 'needs-context')
+    assert.match(result.question, /console.*mobile/)
+  }
+})
+
+test('a rejected sparse shortlist can retry with a different description of the goal', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const calls = []
+  const client = { chat: { completions: { async create({ messages }) {
+    const data = JSON.parse(messages[1].content)
+    calls.push(data)
+    const response = data.documentation ? { documentedCapability: data.documentation, supported: true } :
+      data.available ? { decision: data.available[0].choice === 'use/refund' ? 'use/refund' : 'none' } :
+      { statedOutcome: 'Reverse a settled charge', needsGoal: false, question: '' }
+    return { choices: [{ message: { content: JSON.stringify(response) } }] }
+  } } } }
+  const context = { request: { scope: 'booking', intent: 'Pay the diner back' }, candidates: [candidate],
+    async refine(rewrite) {
+      assert.equal(rewrite, 'Reverse a settled charge')
+      return [{ ...candidate, id: 'refund', entries: [], description: 'Reverse a settled charge' }]
+    } }
+  const result = await intentJudge(client, 'fixture')(context)
+  assert.deepEqual(result, { action: 'select', id: 'refund', evidence: 'Reverse a settled charge' })
+  assert.equal(calls.filter(item => item.available).length, 2)
+})
+
+test('a complete API shortlist requires a quote from the reference to overturn a rejection', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const checks = [
+    [candidate.description, { action: 'select', id: candidate.id, evidence: candidate.description }],
+    ['', { action: 'missing' }],
+    ['An undocumented capability', { action: 'needs-context' }]
+  ]
+  for (const [quote, expected] of checks) {
+    const answers = [{ needsGoal: false, statedOutcome: 'Cancel a booking', question: '' }, { decision: 'none' }, { quote }]
+    const judge = intentJudge({ chat: { completions: { async create() {
+      return { choices: [{ message: { content: JSON.stringify(answers.shift()) } }] }
+    } } } }, 'fixture')
+    let reads = 0
+    const result = await judge({
+      ...input, omitted: 0,
+      inspectTarget(id) { assert.equal(id, candidate.id); reads++; return candidate },
+      refine() { assert.fail('The judge already saw all eligible artifacts') }
+    })
+    assert.deepEqual(result, expected)
+    assert.equal(reads, 1)
+  }
+})
+
+test('an unsupported passage on one hit leaves the other hits available', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const pointer = { label: 'API', file: 'guide.md', span: [0, 16] }
+  const responses = [
+    { documentedCapability: 'List restaurants', supported: false },
+    { statedOutcome: 'Cancel my booking', needsGoal: false, question: '' },
+    { decision: 'use/missing' },
+    { documentedCapability: candidate.description, supported: true }
+  ]
+  const judge = intentJudge({ chat: { completions: { async create(body) {
+    const { available } = JSON.parse(body.messages[1].content)
+    if (available) assert.deepEqual(available[0].passages, [])
+    return { choices: [{ message: { content: JSON.stringify(responses.shift()) } }] }
+  } } } }, 'fixture')
+  const result = await judge({ request: { ...request, intent: 'Cancel my booking via the API' },
+    candidates: [{ ...candidate, id: 'list', description: 'List restaurants', passages: [pointer] }, candidate],
+    inspect: () => 'List restaurants' })
+  assert.equal(result.id, candidate.id)
 })

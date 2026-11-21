@@ -8,7 +8,6 @@ import fsDriver from 'unstorage/drivers/fs-lite'
 import { z } from 'zod'
 import { digest, headKey, headPrefix, revisionKey } from './keys.js'
 import { artifactSummary } from './summary.js'
-import { definePlugin } from './plugins.js'
 
 const name = z.string().trim().min(1)
 const identity = z.object({ scope: name, id: name, revision: z.uuid().optional() })
@@ -188,8 +187,4 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', o
       reason: 'proposal-closed', pullRequest: proposed.pullRequest }
   }
   return { publish, reconcile, read, list, ...(octokit?.rest?.pulls?.get && { checkProposal }) }
-}
-
-export function gitPlugin(options) {
-  return definePlugin({ name: 'git', provides: { publisher: createGitPublisher(options) } })
 }

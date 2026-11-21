@@ -11,7 +11,7 @@ async function setup(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dryrag-library-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const config = {
-    judge: () => ({ action: 'select', id: 'flight' }),
+    judge: ({ candidates }) => candidates.length ? { action: 'select', id: 'flight' } : { action: 'missing' },
     assess: () => ({ state: 'fresh' }),
     generate: () => ({ description: 'Render a flight view', files: { 'view.json': '{}' } }),
     validate: ({ artifact }) => JSON.parse(artifact.files['view.json'])
@@ -63,7 +63,7 @@ test('ambiguity, an incompatible identity and unknown freshness cannot invoke ge
   })
   assert.equal((await guarded.resolve(request)).status, 'needs-context')
   assert.equal((await guarded.resolve({ ...request, key: 'flight' })).status, 'needs-context')
-  assert.equal((await guarded.resolve({ ...request, kind: 'skill' })).status, 'conflict')
+  assert.equal((await guarded.resolve({ ...request, key: 'flight', kind: 'skill' })).status, 'conflict')
 })
 
 test('a proposed creation cannot claim an existing ID rejected by the judge', async t => {

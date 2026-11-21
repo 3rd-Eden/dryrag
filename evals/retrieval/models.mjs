@@ -7,11 +7,7 @@ const rankerRevision = 'a09144355adeed5f58c8ed011d209bf8ee5a1fec'
 const encoder = await pipeline('feature-extraction', process.env.ENCODER_PATH || encoderId, {
   revision: encoderRevision, dtype: 'q8', device: 'cpu'
 })
-const rankerSource = process.env.RANKER_PATH || rankerId
-const tokenizer = await AutoTokenizer.from_pretrained(rankerSource, { revision: rankerRevision })
-const ranker = await AutoModelForSequenceClassification.from_pretrained(rankerSource, {
-  revision: rankerRevision, dtype: 'q8', device: 'cpu'
-})
+let rankerComponents
 
 export async function embed(text) {
   const output = await encoder(text, { pooling: 'mean', normalize: true })
@@ -19,6 +15,14 @@ export async function embed(text) {
 }
 export async function rankHits(query, hits) {
   if (hits.length === 0) return []
+  const source = process.env.RANKER_PATH || rankerId
+  rankerComponents ??= Promise.all([
+    AutoTokenizer.from_pretrained(source, { revision: rankerRevision }),
+    AutoModelForSequenceClassification.from_pretrained(source, {
+      revision: rankerRevision, dtype: 'q8', device: 'cpu'
+    })
+  ])
+  const [tokenizer, ranker] = await rankerComponents
   const inputs = tokenizer(hits.map(() => query), {
     text_pair: hits.map(hit => hit.document.text), padding: true, truncation: true
   })

@@ -1,20 +1,18 @@
 import { choice } from '@typesafe-ai/sdk'
 import { instructions, selection } from './selection.mjs'
-import { definePlugin } from '../../src/plugins.js'
+import { fitsModelRequest } from './budget.mjs'
 
-export function jevJudge(client, model, onUsage) {
+export function jevJudge(client, model, onUsage, budget) {
   return async function judge(input) {
     const { evidence, criteria, result } = selection(input)
-    const response = await client.systemOne({
+    const body = {
       model,
       state: evidence,
       questions: { artifact: choice(instructions, criteria) }
-    })
+    }
+    if (!fitsModelRequest(body, 128, budget)) return { action: 'needs-context' }
+    const response = await client.systemOne(body)
     onUsage?.(response.usage)
     return result(response.answers?.artifact)
   }
-}
-
-export function jevPlugin(client, model, onUsage) {
-  return definePlugin({ name: 'jev', provides: { judge: jevJudge(client, model, onUsage) } })
 }

@@ -2,7 +2,6 @@ import { McpServer } from '@modelcontextprotocol/server'
 import { countTokens } from 'gpt-tokenizer'
 import { passageList } from './summary.js'
 import { z } from 'zod'
-import { definePlugin } from './plugins.js'
 
 const name = z.string().trim().min(1)
 const pin = { id: name, revision: z.uuid() }
@@ -85,11 +84,4 @@ export function createDryragMcpServer({ library, scope, instructions = instructi
   tool('work', 'Look up the publication status of a work reference.', pin, request => library.work(request), { readOnly: true })
   tool('resume', 'Retry publication of the accepted revision.', pin, request => library.resume(request))
   return server
-}
-
-export function mcpPlugin(options) {
-  return definePlugin({
-    name: 'mcp',
-    interfaces: { mcp: library => createDryragMcpServer({ ...options, library }) }
-  })
 }

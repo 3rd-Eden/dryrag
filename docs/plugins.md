@@ -1,17 +1,22 @@
-# Use DRYRAG plugins
+# Bring your own integrations
 
-A plugin supplies a capability such as storage, a search index, or a judge. An application imports its plugins as ESM modules and passes the configured instances to `createDryrag`. The same protocol works for a module in your application, an npm package, and the bundled integrations.
+DRYRAG accepts an Unstorage instance, an optional coordinator and ordinary functions for search, generation and validation. The host imports its selected ESM modules and owns their lifetime.
 
-## Start with local storage
+## Use a storage driver
 
-Use Node.js 26. Install `dryrag` and the peers for its disk plugin, `unstorage` and `proper-lockfile`. This example stores a skill, then finds it by its stable key. Running it again opens the same published record.
+Use Node.js 26 and install the provider dependencies in your application. This example mounts an existing filesystem driver in an Unstorage instance. The Node lock covers all writers to this example's directory within one process.
 
 ```js
+import { locks } from 'node:worker_threads'
+import { createStorage } from 'unstorage'
+import fsDriver from 'unstorage/drivers/fs-lite'
 import { createDryrag } from 'dryrag'
-import { diskPlugin } from 'dryrag/disk'
 
+const storage = createStorage()
+storage.mount('dryrag', fsDriver({ base: './artifacts', atomic: true }))
 const library = createDryrag({
-  plugins: [await diskPlugin('./artifacts')],
+  storage,
+  withClaim: (_identity, work) => locks.request('artifact-directory', () => work()),
   validate({ artifact }) {
     if (!artifact.files['SKILL.md']?.trim()) throw new Error('The skill needs instructions')
   }
@@ -19,68 +24,31 @@ const library = createDryrag({
 
 try {
   const ref = { scope: 'travel', id: 'check-in' }
-  await library.cas({
-    ...ref, expected: null,
-    artifact: {
-      kind: 'skill', description: 'Issue a boarding pass.',
-      files: { 'SKILL.md': 'Confirm the passenger and issue the boarding pass.' }
-    }
-  })
-  const found = await library.search({ scope: ref.scope, key: ref.id })
-  console.log((await library.read(found.match)).files['SKILL.md'])
+  await library.cas({ ...ref, expected: null, artifact: {
+    kind: 'skill', description: 'Issue a boarding pass.',
+    files: { 'SKILL.md': 'Confirm the passenger and issue the boarding pass.' }
+  } })
+  console.log((await library.read(ref)).files['SKILL.md'])
 } finally {
-  await library.close()
-}
-```
-
-## Publish your own storage plugin
-
-Export a function from your package's ESM entry point. Declare `dryrag` as a peer dependency so the application selects the version. This plugin accepts an existing Unstorage instance. The same code works with a configured document database driver that satisfies the storage contract below.
-
-```js
-// index.mjs in your storage plugin package
-import { definePlugin } from 'dryrag'
-
-export function companyStorage(storage) {
-  return definePlugin({ name: 'company-storage', provides: { storage } })
-}
-```
-
-A host can use the plugin for reads on its own. To write, supply the application's existing exclusive claim as another capability. For example, the following host uses an in-memory Unstorage instance and Node's lock manager. All writers in this example share one process and one lock for the store, including operations that change two records.
-
-```js
-import { locks } from 'node:worker_threads'
-import { createStorage } from 'unstorage'
-import { createDryrag, definePlugin } from 'dryrag'
-import { companyStorage } from 'your-storage-package'
-
-const storage = createStorage()
-const claims = definePlugin({
-  name: 'process-claims',
-  provides: {
-    withClaim(_identity, work) {
-      return locks.request('company-artifacts', () => work())
-    }
-  }
-})
-const library = createDryrag({ plugins: [companyStorage(storage), claims] })
-try {
-  console.log(await library.search({ scope: 'travel', key: 'check-in' }))
-} finally {
-  await library.close()
   await storage.dispose()
 }
 ```
 
-For independent processes that share a directory, use the disk plugin. For independent machines, supply a shared authority that covers every writer and the head records they update. One deployment can keep claims and heads in etcd and supply a separate `blobs` plugin for large immutable revisions. The application's existing storage driver can implement that plugin with `provides: { blobs: storage }`.
+To use another store, import its Unstorage driver and pass its configured instance to the same mount. A vendor package can export any compatible Unstorage driver. Read-only hosts can omit the claim and validator. For independent processes sharing a directory, use `openDiskStore` and its filesystem claim. Across machines, use a shared transactional authority such as etcd. A separate `blobs` store can hold large immutable revisions.
 
-## Version 1 contract
+For example, an application can use SQLite by installing `db0` alongside `unstorage`. Supply this storage instance to the same library setup above. The Unstorage driver uses db0 and Node's built-in SQLite client.
 
-`definePlugin({ name, provides, interfaces, close })` produces a descriptor with `apiVersion: 1`. You can also export a plain descriptor with that version. Supply a unique name and the capabilities or interface factories your plugin implements. Await any asynchronous factory before passing the descriptor to `createDryrag`.
+```js
+import { createDatabase } from 'db0'
+import nodeSqlite from 'db0/connectors/node-sqlite'
+import { createStorage } from 'unstorage'
+import dbDriver from 'unstorage/drivers/db0'
 
-- **Composition.** Supply plugins in `plugins: [...]`. You can still supply options directly, for example a generator and validator. A duplicate plugin name, capability, or interface name fails at setup. Each capability has one owner, including capabilities passed directly to the constructor.
-- **Interfaces.** An interface factory receives the composed library. For example, `mcpPlugin({ scope: 'travel', instructions: 'Search before generating.' })` exposes an MCP server through `library.interfaces.mcp()`. The host chooses the SDK transport and closes each server it creates.
-- **Lifecycle.** A plugin can supply `close()` to release resources it created. Finish active calls and await outstanding background persistence before calling `await library.close()`. DRYRAG invokes plugin cleanup once in reverse registration order. The host owns clients it supplies to a plugin unless it explicitly transfers that responsibility.
+const database = createDatabase(nodeSqlite({ path: './artifacts.sqlite' }))
+const storage = createStorage({ driver: dbDriver({ database }) })
+```
+
+Two separate Node 26 processes verified this configuration with db0 0.4.2 and Unstorage 2.0.0-beta.0. One published a skill, then the other searched for it and read its files. Unstorage marks its db0 driver experimental. Choose a shared claim before running concurrent writers.
 
 ### Storage and claims
 
@@ -93,23 +61,21 @@ For independent processes that share a directory, use the disk plugin. For indep
 | `blobs.getItem(key)`, `blobs.setItem(key, artifact)` | Read and store complete immutable revisions. Defaults to `storage`. A successful write must be visible to the workers that can publish or recover it. |
 | `withClaim({ scope, id, ids? }, work)` | Acquire exclusive ownership of the ID and any additional IDs. Return the result of `await work(guard)` and retain ownership until that promise settles. |
 
+Discovery uses the existing Unstorage batch methods. If your authority can read all artifact heads for a scope in one transaction, you can pass `listHeads(scope)` alongside `storage`. The etcd integration uses one range read so a reader sees both sides of a committed merge together.
+
 Keys belong to DRYRAG. Pass them unchanged to the provider, including their prefixes. Preserve JSON objects, arrays, strings, numbers, booleans and null across round trips. Isolate the store by application or tenant as appropriate. The heads used for eligibility and revision comparisons must reflect committed writes. A delayed search index can rank candidates, while the storage authority determines which revision is current. Keep historical revision keys readable after an update or alias. An immutable revision can be retried with identical content. Reject attempts to replace its bytes.
 
-An exclusive local claim can call `work()` with no guard when every writer uses the same lock and the store replaces one record atomically. A content merge that changes multiple heads requires a transactional authority. If a claim can expire, pass a guard with `async commit(changes)`. For each change, compare the current record with `expected`. A null expectation requires absence. An omitted `value` is a comparison only, a null value clears the record, and any other value replaces it. Check ownership and every expected record in the same transaction as all writes. Return `true` on success and `false` on conflict. Propagate unavailability. Retry claim acquisition on contention. Replaying the generation callback can repeat an expensive model call. The bundled etcd plugin shows the lease and transaction path.
+An exclusive local claim can call `work()` with no guard when every writer uses the same lock and the store replaces one record atomically. A content merge that changes multiple heads requires a transactional authority. If a claim can expire, pass a guard with `async commit(changes)`. For each change, compare the current record with `expected`. A null expectation requires absence. An omitted `value` is a comparison only, a null value clears the record, and any other value replaces it. Check ownership and every expected record in the same transaction as all writes. Return `true` on success and `false` on conflict. Propagate unavailability. Retry claim acquisition on contention. Replaying the generation callback can repeat an expensive model call. The etcd integration shows the lease and transaction path.
 
 ### Bundled integrations
 
-Import only the integrations your host needs and install the corresponding peers or SDKs. Existing clients keep their configuration and credentials.
+| ESM import | Host configuration |
+| --- | --- |
+| `openDiskStore` from `dryrag/disk` | Await the factory and pass its storage and claim to the library. Call the store's `close()` after background work settles. |
+| `createEtcdStore` from `dryrag/etcd` | Supply your etcd3 client and pass the returned storage and fenced claim to the library. |
+| `createGitPublisher` from `dryrag/git` | Pass the returned `publisher` alongside the storage and coordination options. |
+| `createRetrieval` from `dryrag/orama` | Use the default storage index, configure `retrievalOptions`, or supply your own `retrieval` client. |
+| `intentJudge`, `jevJudge`, `openaiJudge` from their `dryrag/decisions/*` subpaths | Pass your configured client and use the returned `judge` function. |
+| `createDryragMcpServer` from `dryrag/mcp` | Supply the composed library, authorized scope and instructions. The host connects and closes the SDK transport. |
 
-| Import | Factory | Capability |
-| --- | --- | --- |
-| `dryrag/disk` | `await diskPlugin(directory)` | Local Unstorage and filesystem claims |
-| `dryrag/etcd` | `etcdPlugin(client, options)` | Shared heads, revisions and fenced claims using an etcd3 client |
-| `dryrag/git` | `gitPlugin(options)` | Direct or pull-request publication. Combine with a storage and claim plugin. |
-| `dryrag/orama` | `oramaPlugin(options)` | Orama index. Supply embeddings and their dimensions for hybrid search. |
-| `dryrag/decisions/intent` | `intentPlugin(client, model)` | Intent judge using a chat completions client |
-| `dryrag/decisions/jev` | `jevPlugin(client, model)` | Jev decision judge |
-| `dryrag/decisions/openai` | `openaiPlugin(client, model)` | OpenAI Decisions judge |
-| `dryrag/mcp` | `mcpPlugin(options)` | Scoped MCP server using the official SDK |
-
-For complete examples of resolution, publication policies, and MCP transport setup, see the [package guide](../README.md).
+See the [package guide](../README.md) for the resolver, publication and MCP examples.

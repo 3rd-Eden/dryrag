@@ -124,7 +124,10 @@ test('etcd merges content and redirects the duplicate in one conditional transac
   const request = { scope, canonical, duplicate, artifact: merged }
   const result = await library.reconcile(request)
   assert.equal(result.status, 'merged')
-  const fresh = createDryrag(store)
+  const fresh = createDryrag({ ...store, storage: { ...store.storage,
+    getKeys() { assert.fail('Expected one etcd range read for the scope') }
+  } })
+  assert.equal((await fresh.search({ scope, key: duplicate.id })).match.id, canonical.id)
   const current = await fresh.read({ scope, id: duplicate.id })
   assert.equal(current.id, canonical.id)
   assert.deepEqual(current.files, merged.files)

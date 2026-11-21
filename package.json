@@ -45,8 +45,12 @@
   "files": [
     "src",
     "examples",
+    "evals/retrieval",
     "test/decisions.test.js",
     "docs/plugins.md",
+    "docs/plans/2026-11-19-2255-feat-dryrag-plan.md",
+    "docs/release.md",
+    "AGENTS.md",
     "README.md"
   ],
   "dependencies": {
@@ -83,7 +87,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "yaml": "^2.9.1",
-    "openai": "^7.61.0"
+    "openai": "^7.61.0",
+    "@huggingface/transformers": "^3.8.1"
   },
   "peerDependenciesMeta": {
     "@typesafe-ai/sdk": {
@@ -120,6 +125,9 @@
       "optional": true
     },
     "openai": {
+      "optional": true
+    },
+    "@huggingface/transformers": {
       "optional": true
     }
   }

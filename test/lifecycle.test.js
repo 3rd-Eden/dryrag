@@ -221,7 +221,7 @@ test('a prose search can join active generation even when its caller proposes a 
   const finish = Promise.withResolvers()
   let calls = 0
   const [owner, follower] = stores.map(store => memory({ ...store,
-    judge: ({ candidates }) => ({ action: 'select', id: candidates[0].id }),
+    judge: ({ candidates }) => candidates.length ? { action: 'select', id: candidates[0].id } : { action: 'missing' },
     async generate() {
       calls++
       started.resolve()

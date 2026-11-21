@@ -3,7 +3,7 @@ import { digest, headKey, headPrefix, revisionKey } from './keys.js'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { countTokens } from 'gpt-tokenizer'
-import { artifactSummary, passageList } from './summary.js'
+import { artifactSummary, passageList, searchFields } from './summary.js'
 
 const name = z.string().trim().min(1)
 const ref = z.object({ scope: name, id: name, revision: z.uuid().optional() })
@@ -102,10 +102,10 @@ export function createArtifactLibrary(options, createSearch) {
     return selected
   }
 
-  async function search(request) {
-    const scope = name.parse(request.scope)
-    const rows = await storage.getItems(await storage.getKeys(headPrefix(scope)))
-    const heads = rows.map(row => row.value).filter(Boolean)
+  async function discover(request, resolving = false) {
+    const { scope } = request
+    const heads = options.listHeads ? await options.listHeads(scope) :
+      (await storage.getItems(await storage.getKeys(headPrefix(scope)))).map(row => row.value).filter(Boolean)
     const published = publisher ? await publisher.list({ scope }) : heads
     const candidates = new Map(published.map(head => [head.id, head]))
     for (const head of heads) {
@@ -122,35 +122,50 @@ export function createArtifactLibrary(options, createSearch) {
     const readExcerpt = options.readExcerpt ?? excerptText
     // A delayed external index may rank old revisions. Only the authority can
     // establish absence, eligibility, and the revision visible to a caller.
+    let retrieval
     if (options.retrieval || key) {
-      const retrieval = { async retrieve(query) {
-        const eligible = visible.filter(row => (!query.key || row.id === query.key) &&
-          (!query.kind || row.kind === query.kind) && (!query.catalog || row.catalog === query.catalog))
-        if (query.key || !eligible.length) return { candidates: eligible, exact: Boolean(query.key), eligibleCount: eligible.length }
-        const rows = await options.retrieval.retrieve(query)
-        const current = new Map(eligible.map(row => [row.id, row]))
-        return { eligibleCount: eligible.length, candidates: rows.candidates.filter(row => row.scope === scope &&
-          current.get(row.id)?.revision === row.revision).map(row => {
-            const head = current.get(row.id)
-            if (!row.passages) return head
-            const passages = row.passages.filter(candidate => head.passages?.some(p => isDeepStrictEqual(p, candidate)))
-            return { ...head, passages }
-          }) }
-      } }
-      return createSearch({ ...options, readExcerpt, retrieval }).search({ ...request, key })
+      const eligible = visible.filter(row => (!key || row.id === key) &&
+        (!request.kind || row.kind === request.kind) && (!request.catalog || row.catalog === request.catalog))
+      const current = new Map(eligible.map(row => [row.id, row]))
+      function currentCandidates(rows) {
+        return rows.filter(row => row.scope === scope && current.has(row.id) &&
+          current.get(row.id).revision === row.revision).map(row => {
+          const head = current.get(row.id)
+          if (!row.passages) return head
+          return { ...head, passages: row.passages.filter(pointer => head.passages?.some(p => isDeepStrictEqual(p, pointer))) }
+        })
+      }
+      retrieval = {
+        async retrieve(query) {
+          if (key || !eligible.length) return { candidates: eligible, exact: Boolean(key), eligibleCount: eligible.length }
+          const page = await options.retrieval.retrieve(query)
+          return { eligibleCount: eligible.length, candidates: currentCandidates(page.candidates) }
+        },
+        async remaining(query) {
+          if (options.retrieval?.remaining) return currentCandidates(await options.retrieval.remaining(query))
+          const seen = new Set(query.exclude)
+          return eligible.filter(item => !seen.has(item.id)).slice(0, query.limit)
+        }
+      }
+    } else {
+      // A generating head and its accepted draft can share revision and state.
+      const version = JSON.stringify(visible.map(head => [head.id, head.revision, head.state, !!head.generating]))
+      let snapshot = snapshots.get(scope)
+      if (!snapshot || snapshot.version !== version) {
+        const vectors = new Map()
+        const index = Promise.resolve(options.createIndex(visible, { ...options.retrievalOptions, vectors, previousVectors: snapshot?.vectors }))
+        snapshot = { version, vectors, retrieval: index }
+        snapshots.set(scope, snapshot)
+        index.catch(() => { if (snapshots.get(scope) === snapshot) snapshots.delete(scope) })
+      }
+      retrieval = await snapshot.retrieval
     }
-    const version = JSON.stringify(visible.map(head => [head.id, head.revision, head.state]))
-    let snapshot = snapshots.get(scope)
-    if (!snapshot || snapshot.version !== version) {
-      // Carry embeddings for unchanged revisions into the next immutable snapshot.
-      const vectors = new Map()
-      const retrieval = Promise.resolve(options.createIndex(visible, { ...options.retrievalOptions, vectors, previousVectors: snapshot?.vectors }))
-      snapshot = { version, vectors, retrieval }
-      snapshots.set(scope, snapshot)
-      retrieval.catch(() => { if (snapshots.get(scope) === snapshot) snapshots.delete(scope) })
-    }
-    const retrieval = await snapshot.retrieval
-    return createSearch({ ...options, retrieval, readExcerpt }).search({ ...request, key })
+    const result = await createSearch({ ...options, readExcerpt, retrieval }, resolving).search({ ...request, key })
+    return { result, heads: candidates }
+  }
+
+  async function search(request) {
+    return (await discover(searchFields.parse(request))).result
   }
 
   async function check(request) {
@@ -234,9 +249,10 @@ export function createArtifactLibrary(options, createSearch) {
   }
 
   async function resolve(request) {
+    request = { ...request, ...searchFields.parse(request) }
     const selected = request.selected && pinned.extend({ reason: name }).parse(request.selected)
     if (selected && request.key && request.key !== selected.id) return { status: 'needs-context', reason: 'selection-key-mismatch' }
-    const found = await search(selected ? { ...request, key: selected.id } : request)
+    const { result: found, heads } = await discover(selected ? { ...request, key: selected.id } : request, true)
     if (selected && (found.match?.id !== selected.id || found.match.revision !== selected.revision)) {
       return { status: 'needs-context', reason: 'selection-changed' }
     }
@@ -245,10 +261,13 @@ export function createArtifactLibrary(options, createSearch) {
     }
     const kind = request.kind ?? found.match?.kind
     if (!kind) return { status: 'needs-context', reason: 'artifact kind required' }
-    const scope = name.parse(request.scope)
-    const id = found.match?.id ?? request.key ?? (options.identify && await options.identify({ request })) ?? request.createId ??
-      digest(JSON.stringify([kind, request.catalog, name.parse(request.intent).normalize('NFKC').toLowerCase()]))
-    const identity = { scope, id: name.parse(id) }
+    const { scope } = request
+    const requestedId = found.match?.id ?? request.key ?? await options.identify?.({ request }) ?? request.createId
+    if (found.action === 'missing' && !options.judge && requestedId == null) {
+      return { status: 'needs-context', question: 'Which artifact should I create?', reason: 'unconfirmed-intent' }
+    }
+    const id = name.parse(requestedId ?? digest(JSON.stringify([kind, request.catalog, name.parse(request.intent).normalize('NFKC').toLowerCase()])))
+    const identity = { scope, id }
     return submit(request, deliver => claim(identity, async guard => {
       let before = await getHead(identity)
       if (before?.generating) {
@@ -263,7 +282,7 @@ export function createArtifactLibrary(options, createSearch) {
         before = await getHead(identity)
       }
       const previous = await read(identity)
-      if (previous && (previous.id !== identity.id || found.reason === 'rejected-all' ||
+      if (previous && (previous.id !== identity.id || (found.reason === 'rejected-all' && heads.has(id)) ||
           previous.kind !== kind || (request.catalog && previous.catalog !== request.catalog))) return conflict(identity)
       // A selected revision can change between search and claim acquisition.
       if (found.match && previous?.revision !== found.match.revision &&
@@ -278,6 +297,7 @@ export function createArtifactLibrary(options, createSearch) {
         reason = checked.reason ?? checked.state
       }
       if (typeof validate !== 'function') throw new Error('A validator is required before generation')
+      if (typeof blobs.setItem !== 'function') throw new Error('Artifact storage is read-only')
       const catalog = previous?.catalog ?? request.catalog
       const active = { ...identity, kind, ...(catalog && { catalog }), revision: randomUUID(),
         state: 'pending', generating: true, description: request.intent ?? previous?.description ?? identity.id,

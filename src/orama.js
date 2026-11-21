@@ -1,7 +1,6 @@
 import { create, insertMultiple, search } from '@orama/orama'
 import { digest } from './keys.js'
 import { artifactSummary } from './summary.js'
-import { definePlugin } from './plugins.js'
 
 // Build one immutable snapshot. A new published revision replaces the snapshot.
 export async function createRetrieval(artifacts, { embed, dimensions = 384, vectors = new Map(), previousVectors, cache, embeddingModel } = {}) {
@@ -15,7 +14,7 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
   for (let start = 0; start < artifacts.length; start += 32) {
     const batch = artifacts.slice(start, start + 32).map(item => artifactSummary.parse(item))
     const texts = batch.map(item => [item.id, item.description, ...(item.entries ?? []), ...(item.passages ?? []).map(p => p.label)].join('\n'))
-    const versions = batch.map(item => JSON.stringify([item.scope, item.id, item.revision, item.state]))
+    const versions = batch.map((item, i) => JSON.stringify([item.scope, item.id, item.revision, item.state, texts[i]]))
     if (embed) {
       const missing = []
       for (const [i, version] of versions.entries()) {
@@ -91,10 +90,4 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       return { candidates, eligibleCount }
     }
   }
-}
-
-export function oramaPlugin(retrievalOptions) {
-  return definePlugin({
-    name: 'orama', provides: { createIndex: createRetrieval, ...(retrievalOptions && { retrievalOptions }) }
-  })
 }

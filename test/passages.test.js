@@ -136,7 +136,7 @@ test('a target question requires a second supported catalog within the evidence 
       if (data.available) answer = { decision: 'use/card' }
       if (data.documentation) {
         checks.push(data)
-        answer = { documentedCapability: 'Display the seat', supported }
+        answer = { documentedCapability: 'Display the seat', supported: data.environment ? supported : true }
       }
       return { choices: [{ message: { content: JSON.stringify(answer) } }] }
     } } } }
@@ -150,11 +150,14 @@ test('a target question requires a second supported catalog within the evidence 
   const { result, checks } = await search({ supported: true })
   assert.equal(result.action, 'needs-context')
   assert.equal(result.question, 'Which target should I use, web or kiosk?')
-  assert.deepEqual(checks, [{ request: 'Display my seat', environment: 'kiosk', documentation: candidates[1].description }])
+  assert.deepEqual(checks, [
+    { request: 'Display my seat', documentation: candidates[0].description },
+    { request: 'Display my seat', environment: 'kiosk', documentation: candidates[1].description }
+  ])
   assert.equal((await search({ supported: false })).result.match.id, 'card')
   const resolved = await search({ catalog: 'web' })
   assert.equal(resolved.result.match.id, 'card')
-  assert.equal(resolved.checks.length, 0)
+  assert.equal(resolved.checks.length, 1)
   const limited = await search({ budget: JSON.stringify(result.candidates).length })
   assert.equal(limited.result.action, 'needs-context')
   assert.equal(limited.result.question, undefined)

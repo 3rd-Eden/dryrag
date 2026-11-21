@@ -1,10 +1,10 @@
 import { instructions, selection } from './selection.mjs'
-import { definePlugin } from '../../src/plugins.js'
+import { fitsModelRequest } from './budget.mjs'
 
-export function openaiJudge(client, model = 'gpt-6-luna', onUsage) {
+export function openaiJudge(client, model = 'gpt-6-luna', onUsage, budget) {
   return async function judge(input) {
     const { evidence, criteria, result } = selection(input)
-    const response = await client.decisions.create({
+    const body = {
       model,
       input: [{ role: 'user', content: [{ type: 'input_json', data: evidence }] }],
       questions: [{
@@ -13,14 +13,12 @@ export function openaiJudge(client, model = 'gpt-6-luna', onUsage) {
         instructions,
         choices: Object.entries(criteria).map(([value, description]) => ({ value, description }))
       }]
-    })
+    }
+    if (!fitsModelRequest(body, 128, budget)) return { action: 'needs-context' }
+    const response = await client.decisions.create(body)
     onUsage?.(response.usage)
     const answer = response.answers?.find(item => item.name === 'artifact')
     if (answer?.type === 'refusal') return { action: 'needs-context' }
     return result(answer)
   }
-}
-
-export function openaiPlugin(client, model, onUsage) {
-  return definePlugin({ name: 'openai', provides: { judge: openaiJudge(client, model, onUsage) } })
 }

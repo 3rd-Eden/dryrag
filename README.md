@@ -2,11 +2,29 @@
 
 Find, reuse, and revise artifacts across agent runs. The repository includes two executable benchmarks for the artifact lifecycle. The separate retrieval gate measures whether a general-purpose judge selects the right artifact.
 
+## Bring your own storage
+
+Use the storage driver's standard Unstorage API. A vendor package or your application can supply the driver. Pass your existing coordinator when the library must write.
+
+```js
+import { createStorage } from 'unstorage'
+import { createDryrag } from 'dryrag'
+import { driver, coordinator } from './infrastructure.mjs'
+
+const storage = createStorage({ driver })
+const library = createDryrag({ storage, coordinator })
+try {
+  console.log((await library.search({ scope: 'booking', key: 'reservation-guide' })).action)
+} finally {
+  await storage.dispose()
+}
+```
+
+For local files, `openDiskStore` supplies configured storage and a shared filesystem lock. For distributed writes, `createEtcdStore` supplies a fenced claim. The package also ships ESM entry points for Git publication, Orama search, model judges and MCP. The integration guide shows a runnable storage example and the consistency requirements for each operation. [Integration guide](docs/plugins.md)
+
 ## What the package owns
 
-DRYRAG owns the rules for reusing an artifact: identity, eligibility, evidence limits, freshness, conditional revision changes and publication. Add a function only when it enforces one of those rules or connects that rule to a dependency.
-
-Use existing Unstorage drivers, Orama, model clients, etcd leases, Git clients and MCP transports. The disk setup configures existing packages. The etcd transaction checks claim ownership and revisions together. The Git integration decides which revision belongs on a target branch or in a pull request. Use the host's configuration, logging, authentication and process runner. An existing MCP CLI can call the package. [Ownership policy](docs/plans/2026-11-19-2255-feat-dryrag-plan.md#ownership)
+DRYRAG owns artifact identity, reuse decisions, evidence limits, freshness, conditional revision changes and publication policy. Use existing storage drivers, Orama, model SDKs, Git clients and MCP transports. The host supplies configuration, logging and authentication. An existing MCP CLI can call the package. [Ownership policy](docs/plans/2026-11-19-2255-feat-dryrag-plan.md#ownership)
 
 ## Run the end-to-end examples
 
@@ -72,7 +90,7 @@ Background delivery occurs after validation and acceptance of the staged bytes. 
 
 The local disk configuration coordinates processes on one host. For networked workers, supply a transactional authority such as the etcd integration below. Every writer must use the same authority. The optional `blobs` setting sends immutable revision files to a separate shared Unstorage instance. A fresh agent needs access to both the authority and those files.
 
-For a live search service, pass `retrieval` to the library. DRYRAG checks the returned references against current, eligible heads. An empty or delayed index cannot authorize generation while eligible heads exist. The built-in Orama index supports `retrievalOptions: {embed, dimensions, cache, embeddingModel}`. Set `cache` to a persistent Unstorage instance and `embeddingModel` to the encoder's pinned ID and revision to reuse summary embeddings across processes. Each new query still gets its own embedding.
+For a live search service, pass `retrieval` to the library. DRYRAG checks the returned references against current, eligible heads. With `verifyMisses: true`, the judge can review remaining records even if the first page is empty. A custom retriever can provide `remaining({ scope, kind, catalog, exclude, limit })`. Returned revisions must still match the authority. Partial coverage stays inconclusive. The built-in Orama index supports `retrievalOptions: {embed, dimensions, cache, embeddingModel}`. Set `cache` to a persistent Unstorage instance and `embeddingModel` to the encoder's pinned ID and revision to reuse summary embeddings across processes. Each new query still gets its own embedding.
 
 
 ### Share generation across processes
@@ -200,11 +218,15 @@ const answer = await withJudge.search({
 
 For Jev, install `@typesafe-ai/sdk` and pass `jevJudge(new TypeSafeClient())`. Import the factory from `dryrag/decisions/jev`. The core package can run without model clients. [Jev example](examples/decisions/jev.mjs) · [OpenAI example](examples/decisions/openai.mjs)
 
-A custom judge returns `{ action: 'select', id }`, `{ action: 'needs-context', question }`, or `{ action: 'missing' }`. The question is optional and can contain up to 300 characters. Each candidate identifies a revision. Only offered candidates can be selected. The judge can rewrite the intent once and inspect two excerpts via a host-supplied `readExcerpt(candidate, { file, span })` callback. The callback controls access to the file and returns a bounded excerpt for that revision. A host can supply `rerank({ intent, candidates })` to reorder the retrieved IDs before the top three reach the judge.
+For prose in an empty scope, the judge receives an empty candidate list. It can confirm a concrete miss or return a clarification. Without a judge, an empty prose lookup requires a caller-supplied creation identity before resolution can start generation. An exact key can resolve without a model call.
+
+A custom judge returns `{ action: 'select', id, evidence }`, `{ action: 'needs-context', question }`, or `{ action: 'missing' }`. The evidence and question fields are optional and accept up to 300 characters each. Each candidate identifies a revision. Only offered candidates can be selected. The judge can rewrite the intent once and inspect two excerpts via a host-supplied `readExcerpt(candidate, { file, span })` callback. The callback controls access to the file and returns a bounded excerpt for that revision. A host can supply `rerank({ intent, candidates })` to reorder the retrieved IDs before the top three reach the judge.
 
 When the intent judge receives “Handle my reservation,” it can ask what the user wants to do with the booking. If two catalogs support the requested view, it can ask which catalog to use. Both the package and MCP return the question from `search` and `resolve`. On `needs-context`, show the question to the caller. Submit the original request with the clarified intent or the chosen `catalog`. An unresolved request does not claim work or start generation.
 
-The default cumulative evidence allowance is 2,000 tokens. It covers serialized candidate lists, pinned excerpts and each catalog comparison. The judge can call `inspectTarget(id)` on an offered candidate to obtain its catalog and description for another model call. Configure `evidenceTokens` and supply a model-compatible `countTokens(text)` if the provider uses a tokenizer other than the default o200k_base. Prompts, request text, decision choices, and model output also consume provider tokens.
+The default cumulative evidence allowance is 2,000 tokens. It covers serialized candidate lists, pinned excerpts and each additional read of a candidate's catalog, description and entry points through `inspectTarget(id)`. Configure `evidenceTokens` and supply a model-compatible `countTokens(text)` if the provider uses a tokenizer other than the default o200k_base.
+
+The bundled judge factories also check the size of each complete model request before sending it. Pass `{ contextTokens, framingTokens, countTokens }` as the fourth argument to `intentJudge`, `jevJudge` or `openaiJudge`. The defaults allow 4,096 tokens and reserve 128 for message framing, in addition to the reply allowance. When a request exceeds the allowance, the judge returns `needs-context`.
 
 | Search action | Meaning |
 | --- | --- |
@@ -220,6 +242,8 @@ Provider and retrieval errors reject the call. A rejected partial shortlist stay
 Run `npm test` for the library and Git fixtures. Run `npm run test:packed` to install the tarball in a temporary consumer and exercise both benchmark workflows with the official MCP client. For the live distributed tests, set `DRYRAG_ETCD_URL` to a disposable etcd v3 endpoint. Set `DRYRAG_ETCD_BIN` to the etcd executable to also run a leader-election and quorum-loss test against three temporary members on loopback.
 
 ## Run the retrieval gate
+
+Run `npm run eval:release` to check all four frozen suites with one deployment profile. Supply `DRYRAG_FIXTURE` to include independently labeled queries from your deployment. [Release checks and fixture format](docs/release.md)
 
 Run `npm test` for the package and provider contracts. Run `npm run eval:probe` for the 14 exploratory prompts. Run `npm run eval:retrieval` for frozen, independently labeled cases. The first model run downloads pinned quantized models. Set `ENCODER_PATH` and `RANKER_PATH` to use local copies.
 
