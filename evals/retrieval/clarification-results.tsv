@@ -1,0 +1,119 @@
+suite	case	expected_action	expected_id	before_action	before_id	after_action	after_id	question
+heldout	1	reuse	withdraw	reuse	withdraw	reuse	withdraw	-
+heldout	2	reuse	withdraw	reuse	withdraw	reuse	withdraw	-
+heldout	3	reuse	withdraw	reuse	withdraw	reuse	withdraw	-
+heldout	4	reuse	cancel-dialog	reuse	cancel-dialog	reuse	cancel-dialog	-
+heldout	5	reuse	cancel-dialog	reuse	cancel-dialog	reuse	cancel-dialog	-
+heldout	6	reuse	cancel-dialog	reuse	cancel-dialog	reuse	cancel-dialog	-
+heldout	7	reuse	change	reuse	change	reuse	change	-
+heldout	8	reuse	change	reuse	change	reuse	change	-
+heldout	9	reuse	change	reuse	change	reuse	change	-
+heldout	10	reuse	availability	reuse	availability	reuse	availability	-
+heldout	11	reuse	availability	reuse	availability	reuse	availability	-
+heldout	12	reuse	availability	reuse	availability	reuse	availability	-
+heldout	13	reuse	flight-card	reuse	flight-card	reuse	flight-card	-
+heldout	14	reuse	flight-card	reuse	flight-card	reuse	flight-card	-
+heldout	15	reuse	flight-card	reuse	flight-card	reuse	flight-card	-
+heldout	16	reuse	arrivals	reuse	arrivals	reuse	arrivals	-
+heldout	17	reuse	arrivals	reuse	arrivals	reuse	arrivals	-
+heldout	18	reuse	arrivals	reuse	arrivals	reuse	arrivals	-
+heldout	19	reuse	flight-feed	reuse	flight-feed	reuse	flight-feed	-
+heldout	20	reuse	flight-feed	reuse	flight-feed	reuse	flight-feed	-
+heldout	21	reuse	flight-feed	reuse	flight-feed	reuse	flight-feed	-
+heldout	22	reuse	boarding	reuse	boarding	reuse	boarding	-
+heldout	23	reuse	boarding	reuse	boarding	reuse	boarding	-
+heldout	24	reuse	boarding	reuse	boarding	reuse	boarding	-
+heldout	25	reuse	rebook	reuse	change	reuse	change	-
+heldout	26	reuse	rebook	reuse	rebook	reuse	rebook	-
+heldout	27	reuse	rebook	reuse	rebook	reuse	rebook	-
+heldout	28	reuse	guests	reuse	guests	reuse	guests	-
+heldout	29	reuse	guests	reuse	guests	reuse	guests	-
+heldout	30	reuse	guests-api	reuse	guests-api	reuse	guests-api	-
+heldout	31	reuse	guests-api	reuse	guests-api	reuse	guests-api	-
+heldout	32	reuse	refund	reuse	withdraw	reuse	withdraw	-
+heldout	33	reuse	refund	reuse	refund	reuse	refund	-
+heldout	34	reuse	webhook	reuse	webhook	reuse	webhook	-
+heldout	35	reuse	webhook	reuse	webhook	reuse	webhook	-
+heldout	36	reuse	notify	reuse	notify	reuse	notify	-
+heldout	37	reuse	notify	reuse	notify	reuse	notify	-
+heldout	38	reuse	check-in	reuse	check-in	reuse	check-in	-
+heldout	39	reuse	check-in	reuse	check-in	reuse	check-in	-
+heldout	40	reuse	seat	reuse	seat	reuse	seat	-
+heldout	41	reuse	seat	reuse	seat	reuse	seat	-
+heldout	42	reuse	kiosk-outbound	reuse	kiosk-outbound	reuse	kiosk-outbound	-
+heldout	43	reuse	kiosk-outbound	reuse	kiosk-outbound	reuse	kiosk-outbound	-
+heldout	44	reuse	bag-trace	reuse	bag-trace	reuse	bag-trace	-
+heldout	45	reuse	bag-trace	reuse	bag-trace	reuse	bag-trace	-
+heldout	46	reuse	bags-received	reuse	bags-received	reuse	bags-received	-
+heldout	47	reuse	dining-wait	reuse	dining-wait	reuse	dining-wait	-
+heldout	48	reuse	invoice	reuse	invoice	reuse	invoice	-
+heldout	49	reuse	dessert	reuse	dessert	reuse	dessert	-
+heldout	50	reuse	dessert	reuse	dessert	reuse	dessert	-
+heldout	51	reuse	plate	reuse	plate	reuse	plate	-
+heldout	52	reuse	reconcile	reuse	reconcile	reuse	reconcile	-
+heldout	53	reuse	lounge-pass	reuse	lounge-pass	reuse	lounge-pass	-
+heldout	54	join	accessible-route	join	accessible-route	join	accessible-route	-
+heldout	55	join	accessible-route	join	accessible-route	join	accessible-route	-
+heldout	56	reuse	station-reversals	reuse	station-reversals	reuse	station-reversals	-
+heldout	57	reuse	station-clock	reuse	station-clock	reuse	station-clock	-
+heldout	58	reuse	rail-delay-proof	reuse	rail-delay-proof	reuse	rail-delay-proof	-
+heldout	59	needs-context	-	reuse	change	needs-context	-	What specific action would you like to take with your reservation (e.g., modify, cancel, or view details)?
+heldout	60	needs-context	-	needs-context	-	needs-context	-	What specific information about your flight do you need?
+heldout	61	needs-context	-	needs-context	-	needs-context	-	What specific item or service are you looking for to accommodate your guests?
+heldout	62	needs-context	-	needs-context	-	needs-context	-	What specific payment action do you need help with (e.g., making a payment, checking a status, or disputing a charge)?
+heldout	63	needs-context	-	reuse	kiosk-outbound	needs-context	-	Which target should I use, kiosk or terminal-web?
+heldout	64	needs-context	-	needs-context	-	needs-context	-	What specific action do you need regarding dinner (e.g., find a restaurant, plan a menu, or order food)?
+heldout	65	needs-context	-	needs-context	-	needs-context	-	What would you like to do about the issue with the bag?
+heldout	66	needs-context	-	reuse	kiosk-outbound	needs-context	-	Which target should I use, kiosk or terminal-web?
+heldout	67	needs-context	-	reuse	change	needs-context	-	What specific action would you like to perform on the booking (e.g., cancel, modify, or view details)?
+heldout	68	missing	-	missing	-	missing	-	-
+heldout	69	missing	-	missing	-	missing	-	-
+heldout	70	missing	-	missing	-	missing	-	-
+heldout	71	missing	-	missing	-	missing	-	-
+heldout	72	missing	-	missing	-	missing	-	-
+heldout	73	missing	-	missing	-	missing	-	-
+heldout	74	missing	-	missing	-	missing	-	-
+heldout	75	missing	-	missing	-	missing	-	-
+heldout	76	missing	-	missing	-	missing	-	-
+heldout	77	missing	-	missing	-	missing	-	-
+heldout	78	missing	-	missing	-	missing	-	-
+heldout	79	missing	-	missing	-	missing	-	-
+heldout	80	missing	-	missing	-	missing	-	-
+heldout	81	missing	-	missing	-	missing	-	-
+heldout	82	missing	-	missing	-	missing	-	-
+heldout	83	missing	-	missing	-	missing	-	-
+heldout	84	missing	-	missing	-	missing	-	-
+transfer	1	reuse	webhook	reuse	webhook	reuse	webhook	-
+transfer	2	reuse	guests	reuse	guests	reuse	guests	-
+transfer	3	reuse	bag-trace	reuse	bag-trace	reuse	bag-trace	-
+transfer	4	reuse	guests-api	reuse	guests-api	reuse	guests-api	-
+transfer	5	reuse	lounge-pass	reuse	lounge-pass	reuse	lounge-pass	-
+transfer	6	reuse	reconcile	reuse	reconcile	reuse	reconcile	-
+transfer	7	reuse	rail-delay-proof	reuse	rail-delay-proof	reuse	rail-delay-proof	-
+transfer	8	needs-context	-	needs-context	-	needs-context	-	What specific action do you need regarding the reservation (e.g., make a new one, check status, or cancel)?
+transfer	9	needs-context	-	needs-context	-	needs-context	-	What specific action would you like to take with your luggage (e.g., check it, retrieve it, or find a lost item)?
+transfer	10	needs-context	-	reuse	refund	reuse	refund	-
+transfer	11	missing	-	missing	-	missing	-	-
+transfer	12	missing	-	reuse	rebook	reuse	rebook	-
+transfer	13	missing	-	missing	-	missing	-	-
+transfer	14	missing	-	missing	-	missing	-	-
+clarification	1	needs-context	-	needs-context	-	reuse	guests	-
+clarification	2	needs-context	-	needs-context	-	needs-context	-	Which capability or target do you need?
+clarification	3	needs-context	-	needs-context	-	needs-context	-	What specific action do you need to take regarding the guest payment (e.g., record, refund, or void)?
+clarification	4	needs-context	-	needs-context	-	needs-context	-	Which capability or target do you need?
+clarification	5	needs-context	-	reuse	kiosk-outbound	needs-context	-	Which target should I use, kiosk or terminal-web?
+clarification	6	needs-context	-	needs-context	-	needs-context	-	What specific issue are you having with the suitcase?
+clarification	7	needs-context	-	needs-context	-	needs-context	-	What specific help do you need with the seats?
+clarification	8	reuse	flight-card	reuse	flight-card	reuse	flight-card	-
+clarification	9	reuse	kiosk-outbound	reuse	kiosk-outbound	reuse	kiosk-outbound	-
+clarification	10	reuse	change	reuse	change	reuse	change	-
+clarification	11	reuse	withdraw	reuse	withdraw	reuse	withdraw	-
+clarification	12	reuse	cancel-dialog	reuse	cancel-dialog	reuse	cancel-dialog	-
+clarification	13	reuse	invoice	reuse	invoice	reuse	invoice	-
+clarification	14	reuse	bag-trace	reuse	bag-trace	reuse	bag-trace	-
+clarification	15	reuse	seat	reuse	seat	reuse	seat	-
+clarification	16	reuse	webhook	reuse	webhook	reuse	webhook	-
+clarification	17	missing	-	missing	-	missing	-	-
+clarification	18	missing	-	missing	-	missing	-	-
+clarification	19	missing	-	missing	-	missing	-	-
+clarification	20	missing	-	missing	-	missing	-	-

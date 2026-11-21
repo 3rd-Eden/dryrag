@@ -241,7 +241,9 @@ export function createArtifactLibrary(options, createSearch) {
     if (selected && (found.match?.id !== selected.id || found.match.revision !== selected.revision)) {
       return { status: 'needs-context', reason: 'selection-changed' }
     }
-    if (!['join', 'reuse', 'missing'].includes(found.action)) return { status: found.action, search: found }
+    if (!['join', 'reuse', 'missing'].includes(found.action)) {
+      return { status: found.action, search: found, ...(found.question && { question: found.question }) }
+    }
     const kind = request.kind ?? found.match?.kind
     if (!kind) return { status: 'needs-context', reason: 'artifact kind required' }
     const scope = name.parse(request.scope)

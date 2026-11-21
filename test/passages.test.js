@@ -74,7 +74,8 @@ test('the intent judge can inspect a pinned passage and abstains when that read 
       const data = JSON.parse(messages[1].content)
       calls.push(data)
       const answer = data.documentation ? { documentedCapability: 'Authenticate a delivery', supported: true } :
-        { decision: data.available ? data.available[0].passages[0].choice : 'specific' }
+        data.available ? { decision: data.available[0].passages[0].choice } :
+        { statedOutcome: 'Verify the delivery', needsGoal: false, question: '' }
       return { choices: [{ message: { content: JSON.stringify(answer) } }] }
     } } } }
     const library = createDryrag({ storage, judge: intentJudge(client, 'fixture'), evidenceTokens: budget,
@@ -119,4 +120,43 @@ test('live intent judge checks a requested delivery channel against its source',
     assert.ok(result.evidenceTokens <= 2000)
   }
   assert.equal(inspections, 2)
+})
+
+test('a target question requires a second supported catalog within the evidence budget', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const candidates = [
+    { scope: 'booking', revision: 'r1', kind: 'view', id: 'card', catalog: 'web', description: 'Show a seat assignment' },
+    { scope: 'booking', revision: 'r1', kind: 'view', id: 'panel', catalog: 'kiosk', description: 'Show a seat on the terminal' }
+  ]
+  async function search({ supported, budget = 2000, catalog }) {
+    const checks = []
+    const client = { chat: { completions: { async create({ messages }) {
+      const data = JSON.parse(messages[1].content)
+      let answer = { needsGoal: false, statedOutcome: 'Show a seat', question: '' }
+      if (data.available) answer = { decision: 'use/card' }
+      if (data.documentation) {
+        checks.push(data)
+        answer = { documentedCapability: 'Display the seat', supported }
+      }
+      return { choices: [{ message: { content: JSON.stringify(answer) } }] }
+    } } } }
+    const visible = candidates.filter(item => !catalog || item.catalog === catalog)
+    const result = await createDryrag({
+      retrieval: { retrieve: () => ({ candidates: visible, eligibleCount: visible.length }) },
+      judge: intentJudge(client, 'fixture'), evidenceTokens: budget, countTokens: str => str.length
+    }).search({ scope: 'booking', intent: 'Display my seat', catalog })
+    return { result, checks }
+  }
+  const { result, checks } = await search({ supported: true })
+  assert.equal(result.action, 'needs-context')
+  assert.equal(result.question, 'Which target should I use, web or kiosk?')
+  assert.deepEqual(checks, [{ request: 'Display my seat', environment: 'kiosk', documentation: candidates[1].description }])
+  assert.equal((await search({ supported: false })).result.match.id, 'card')
+  const resolved = await search({ catalog: 'web' })
+  assert.equal(resolved.result.match.id, 'card')
+  assert.equal(resolved.checks.length, 0)
+  const limited = await search({ budget: JSON.stringify(result.candidates).length })
+  assert.equal(limited.result.action, 'needs-context')
+  assert.equal(limited.result.question, undefined)
+  assert.equal(limited.checks.length, 0)
 })

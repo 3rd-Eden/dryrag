@@ -107,3 +107,34 @@ test('an MCP agent finds a symbol inside a reference file and fetches its pinned
   assert.equal(await call(client, 'inspect', { id: hit.id, revision: hit.revision,
     file: pointer.file, span: pointer.span }, 500), line)
 })
+
+test('resolve asks for clarification before generation and reuses the revision after the agent answers', async t => {
+  const { createDryrag } = await import('dryrag')
+  const { createStorage } = await import('unstorage')
+  const question = 'Which booking operation do you need?'
+  let claims = 0
+  const library = createDryrag({
+    storage: createStorage(), withClaim: (_ref, work) => { claims++; return work() },
+    validate() {}, assess: () => ({ state: 'fresh' }), generate: () => assert.fail('Unexpected generation'),
+    judge: ({ request, candidates }) => request.intent === 'Cancel the booking'
+      ? { action: 'select', id: candidates[0].id } : { action: 'needs-context', question }
+  })
+  const client = new Client({ name: 'booking-agent', version: '1' })
+  const server = createDryragMcpServer({ library, scope: 'booking' })
+  const [host, peer] = InMemoryTransport.createLinkedPair()
+  await Promise.all([server.connect(host), client.connect(peer)])
+  t.after(async () => { await client.close(); await server.close() })
+  const created = await call(client, 'cas', { id: 'cancel', expected: null,
+    artifact: { kind: 'skill', description: 'Help with a booking. Cancel the booking.', files: { 'SKILL.md': 'Cancel a booking.' } } })
+  const request = { intent: 'Help with a booking', kind: 'skill' }
+  const before = claims
+  assert.equal((await call(client, 'search', request)).question, question)
+  const unclear = await call(client, 'resolve', { ...request, persist: 'background' })
+  assert.equal(unclear.status, 'needs-context')
+  assert.equal(unclear.question, question)
+  assert.equal(unclear.work, undefined)
+  assert.equal(claims, before)
+  const resolved = await call(client, 'resolve', { ...request, intent: 'Cancel the booking' })
+  assert.equal(resolved.action, 'reused')
+  assert.deepEqual(resolved.ref, created.ref)
+})

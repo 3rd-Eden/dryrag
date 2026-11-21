@@ -65,15 +65,20 @@ test('refusal abstains, and unknown choices and service errors surface as failur
 test('intent judging asks about the goal before sending scoped candidate evidence', async () => {
   const { intentJudge } = await import('../examples/decisions/intent.mjs')
   const requests = []
-  const decisions = ['specific', 'use/missing', 'none', 'vague']
+  const question = 'What do you want to do with the booking?'
+  const decisions = [
+    { statedOutcome: 'Cancel a reservation', needsGoal: false, question: '' },
+    { decision: 'use/missing' }, { decision: 'none' },
+    { statedOutcome: '', needsGoal: true, question }
+  ]
   const client = { chat: { completions: { async create(body) {
     requests.push(JSON.parse(body.messages[1].content))
-    return { choices: [{ message: { content: JSON.stringify({ decision: decisions.shift() }) } }] }
+    return { choices: [{ message: { content: JSON.stringify(decisions.shift()) } }] }
   } } } }
   const judge = intentJudge(client, 'local-test')
   assert.deepEqual(await judge(input), { action: 'select', id: 'missing' })
   assert.deepEqual(await judge(input), { action: 'missing' })
-  assert.deepEqual(await judge({ ...input, request: { scope: 'booking', intent: 'Help me' } }), { action: 'needs-context' })
+  assert.deepEqual(await judge({ ...input, request: { scope: 'booking', intent: 'Help me' } }), { action: 'needs-context', question })
   assert.equal(requests.length, 4)
   assert.equal(requests[0].available, undefined)
   assert.doesNotMatch(JSON.stringify(requests), /private caller context|full artifact/)

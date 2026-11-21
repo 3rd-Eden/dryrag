@@ -11,7 +11,8 @@ const searchRequest = z.object({
 
 const selection = z.discriminatedUnion('action', [
   z.object({ action: z.literal('select'), id: text }),
-  z.object({ action: z.enum(['missing', 'needs-context']) })
+  z.object({ action: z.literal('missing') }),
+  z.object({ action: z.literal('needs-context'), question: text.max(300).optional() })
 ])
 
 const candidatePool = z.object({
@@ -98,6 +99,17 @@ function createSearch({
         if (!judge) return result('needs-context', 'inspect-candidates')
         const context = {
           request: { ...request }, candidates: structuredClone(candidates),
+          inspectTarget(id) {
+            const item = offered.get(id)
+            if (!item) throw new Error('Target outside the shortlist')
+            const target = { catalog: item.catalog, description: item.description }
+            if (!fits(target)) {
+              exhausted = true
+              return null
+            }
+            used += countTokens(JSON.stringify(target))
+            return target
+          },
           async refine(intent) {
             if (rewrites++ >= 1) {
               exhausted = true
@@ -141,7 +153,9 @@ function createSearch({
             if (decision.action !== 'missing') break
           }
         }
-        if (decision.action === 'needs-context') return result('needs-context', 'insufficient-evidence')
+        if (decision.action === 'needs-context') return {
+          ...result('needs-context', 'insufficient-evidence'), ...(decision.question && { question: decision.question })
+        }
         if (decision.action === 'missing') {
           if (exhausted || offered.size < pool.eligibleCount) return result('needs-context', 'incomplete-coverage')
           return result('missing', 'rejected-all')

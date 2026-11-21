@@ -63,6 +63,7 @@ if (provider === 'openai') {
   throw new Error('Unknown DRYRAG_JUDGE profile')
 }
 
+const requireQuestions = provider === 'local-intent' || suite === 'clarification'
 const cases = []
 for (const { expected, action, ...request } of fixture.cases) {
   const started = performance.now()
@@ -81,6 +82,8 @@ let passed = false
 for (const profile of profiles) {
   let correct = 0
   let controlsCorrect = 0
+  const ambiguous = cases.filter(item => item.action === 'needs-context').length
+  let clarifications = 0
   let wrongCreations = 0
   let wrongSelections = 0
   let needlessAbstentions = 0
@@ -103,6 +106,7 @@ for (const profile of profiles) {
     const ok = result.action === action && (result.match?.id ?? null) === expected
     if (expected && ok) correct++
     if (!expected && ok) controlsCorrect++
+    if (action === 'needs-context' && ok && result.question) clarifications++
     if (!ok && ['reuse', 'join'].includes(result.action)) wrongSelections++
     if (expected && result.action === 'needs-context') needlessAbstentions++
     if (action !== 'missing' && result.action === 'missing') wrongCreations++
@@ -113,7 +117,8 @@ for (const profile of profiles) {
   }
   latency.sort((a, b) => a - b)
   const meetsGate = !!judge && recalled / answerable.length >= 0.95 && correct / answerable.length >= 0.9 &&
-    controlsCorrect === controls && maxEvidence <= 2000 && wrongCreations === 0
+    controlsCorrect === controls && maxEvidence <= 2000 && wrongCreations === 0 &&
+    (!requireQuestions || clarifications === ambiguous)
   passed ||= meetsGate
   const inputPrice = process.env.DRYRAG_USD_PER_M_INPUT
   const outputPrice = process.env.DRYRAG_USD_PER_M_OUTPUT
@@ -122,7 +127,7 @@ for (const profile of profiles) {
     estimatedFees = (inputTokens * Number(inputPrice) + outputTokens * Number(outputPrice)) / 1e6
   }
   console.log(JSON.stringify({
-    profile, correct, controlsCorrect, wrongCreations, wrongSelections, needlessAbstentions, maxEvidence, calls,
+    profile, correct, controlsCorrect, ambiguous, clarifications, wrongCreations, wrongSelections, needlessAbstentions, maxEvidence, calls,
     inputTokens, outputTokens, p95ms: Math.round(latency[Math.ceil(latency.length * 0.95) - 1]),
     remoteCalls: hosted ? calls : 0, estimatedFees,
     feesPerCorrect: estimatedFees === null || !(correct + controlsCorrect) ? null : estimatedFees / (correct + controlsCorrect), meetsGate

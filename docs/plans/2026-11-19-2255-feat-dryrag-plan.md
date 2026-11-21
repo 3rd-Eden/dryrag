@@ -143,3 +143,25 @@ Authors can now publish file and span references for capability labels inside an
 
 
 A local Qwen3.5-9B judge inspected the same delivery reference for two questions. It selected the artifact for email after delivery and returned uncertainty for SMS before arrival. Run `node --test test/passages.test.js` with the local model variables to repeat the check. The full 84-request evaluation still found 58/58 answerable targets in the first 12 and 55/58 in the first three. Final selection scored 56/58 answerable and 22/26 controls, with zero unsupported generation decisions. The release gate remains open.
+
+### Clarification before reuse
+
+The direct intent judge now asks what the caller wants to accomplish when the request gives only a topic. When the shortlist includes two catalogs for the same artifact kind, it checks each competing description against the requested outcome. It asks which target to use when both candidates fit. A known catalog skips this comparison. Each extra description counts against the same evidence budget as the shortlist and pinned passages.
+
+On the original fixture, the judge asked about the intended operation for “Handle my reservation” and “I need an operation on this restaurant booking.” It asked the caller to choose between the kiosk and web terminal for “Can you bring up the airport screen?” and “Show the departure gate and any delay for my outbound flight.” For the airport screen, the question resolves the target first. The caller may still need to say what the screen should show.
+
+The comparison used the same 30 artifacts, hybrid index, Qwen3.5-9B model revision, temperature zero and direct selection profile as the prior run. Commit `ab4e048` froze the 20 new requests and their labels before the judge changed. They use the same catalog and have machine-authored labels. The trace records each action and artifact ID before and after the change. Case numbers start at one in each fixture. [Per-request comparison](../../evals/retrieval/clarification-results.tsv)
+
+| Fixture | Correct artifact and action, before → after | Correct ambiguity and miss controls, before → after | Questions on ambiguous requests after |
+| --- | ---: | ---: | ---: |
+| Original, 84 requests | 56/58 → 56/58 | 22/26 → 26/26 | 9/9 |
+| Previous transfer, 14 requests | 7/7 → 7/7 | 5/7 → 5/7 | 2/3 |
+| Fresh, 20 requests | 9/9 → 9/9 | 10/11 → 10/11 | 6/7 |
+
+The new judge asked which catalog should display an outbound flight and reused the kiosk panel when the caller specified the kiosk. It also made one new mistake on the fresh set. For “My colleague left me a table booking to deal with,” it selected the guest details view. The previous judge had abstained. All four genuine misses in the fresh set returned `missing`.
+
+The original fixture still has two wrong selections. The judge selects a restaurant booking amendment for a ticket reissue and a booking withdrawal for a settled payment refund. The transfer fixture still has two wrong selections. A general payment question selects the refund skill, and a request to rebook a hotel selects an airline ticket skill. Keep general unattended selection opt-in while these controls fail.
+
+A live follow-up to each of the four original questions returned the requested artifact. Cancelling through the booking service selected `withdraw`. Asking for inbound flights and baggage carousels on the web terminal selected `arrivals`. Supplying `catalog: 'kiosk'` for the outbound flight selected `kiosk-outbound`. Changing the booking time while keeping the table selected `change`. An MCP contract test also checks that the first request takes no claim and that the clarified request returns the existing revision.
+
+The original suite used 246 local model calls, up from 184. It used 73,158 input tokens and 5,407 output tokens. The transfer suite used 34 calls and the fresh suite used 68. Peak cumulative evidence was 1,264 tokens in each suite against the 2,000-token limit. The measured p95 search times were 16.7 seconds for the original suite, 22.2 seconds for transfer and 26.0 seconds for the fresh suite. The runs shared one local model server. All three suites recorded zero incorrect generation decisions and zero provider fees.
