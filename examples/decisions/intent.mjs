@@ -1,3 +1,5 @@
+import { definePlugin } from '../../src/plugins.js'
+
 export function intentJudge(client, model, onUsage) {
   async function ask(system, data, properties) {
     const response = await client.chat.completions.create({
@@ -107,4 +109,8 @@ export function intentJudge(client, model, onUsage) {
     }
     return { action: 'select', id }
   }
+}
+
+export function intentPlugin(client, model, onUsage) {
+  return definePlugin({ name: 'intent', provides: { judge: intentJudge(client, model, onUsage) } })
 }

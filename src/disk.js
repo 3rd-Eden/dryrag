@@ -4,6 +4,7 @@ import { createStorage } from 'unstorage'
 import fsDriver from 'unstorage/drivers/fs-lite'
 import lockfile from 'proper-lockfile'
 import { digest } from './keys.js'
+import { definePlugin } from './plugins.js'
 
 // This configuration coordinates processes that use the same local directory.
 export async function openDiskStore(directory) {
@@ -27,4 +28,9 @@ export async function openDiskStore(directory) {
     },
     close: () => storage.dispose()
   }
+}
+
+export async function diskPlugin(directory) {
+  const { storage, withClaim, close } = await openDiskStore(directory)
+  return definePlugin({ name: 'disk', provides: { storage, withClaim }, close })
 }

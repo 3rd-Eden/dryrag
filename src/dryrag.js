@@ -2,6 +2,9 @@ import { countTokens as countDefaultTokens } from 'gpt-tokenizer'
 import { z } from 'zod'
 import { artifactSummary } from './summary.js'
 import { createArtifactLibrary } from './library.js'
+import { composePlugins } from './plugins.js'
+import { oramaPlugin } from './orama.js'
+export { definePlugin } from './plugins.js'
 
 const text = z.string().trim().min(1)
 const searchRequest = z.object({
@@ -24,7 +27,11 @@ const candidatePool = z.object({
   'Invalid candidate coverage')
 
 export function createDryrag(options) {
-  if (options.storage) return createArtifactLibrary(options, createSearch)
+  if (options.plugins !== undefined) return composePlugins(options, createDryrag)
+  if (options.storage) {
+    const configured = options.createIndex || options.retrieval ? options : { ...oramaPlugin().provides, ...options }
+    return createArtifactLibrary(configured, createSearch)
+  }
   return createSearch(options)
 }
 

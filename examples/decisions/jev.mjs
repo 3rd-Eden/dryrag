@@ -1,5 +1,6 @@
 import { choice } from '@typesafe-ai/sdk'
 import { instructions, selection } from './selection.mjs'
+import { definePlugin } from '../../src/plugins.js'
 
 export function jevJudge(client, model, onUsage) {
   return async function judge(input) {
@@ -12,4 +13,8 @@ export function jevJudge(client, model, onUsage) {
     onUsage?.(response.usage)
     return result(response.answers?.artifact)
   }
+}
+
+export function jevPlugin(client, model, onUsage) {
+  return definePlugin({ name: 'jev', provides: { judge: jevJudge(client, model, onUsage) } })
 }

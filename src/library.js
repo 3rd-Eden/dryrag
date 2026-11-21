@@ -4,7 +4,6 @@ import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { countTokens } from 'gpt-tokenizer'
 import { artifactSummary, passageList } from './summary.js'
-import { createRetrieval } from './orama.js'
 
 const name = z.string().trim().min(1)
 const ref = z.object({ scope: name, id: name, revision: z.uuid().optional() })
@@ -145,7 +144,7 @@ export function createArtifactLibrary(options, createSearch) {
     if (!snapshot || snapshot.version !== version) {
       // Carry embeddings for unchanged revisions into the next immutable snapshot.
       const vectors = new Map()
-      const retrieval = Promise.resolve((options.createIndex ?? createRetrieval)(visible, { ...options.retrievalOptions, vectors, previousVectors: snapshot?.vectors }))
+      const retrieval = Promise.resolve(options.createIndex(visible, { ...options.retrievalOptions, vectors, previousVectors: snapshot?.vectors }))
       snapshot = { version, vectors, retrieval }
       snapshots.set(scope, snapshot)
       retrieval.catch(() => { if (snapshots.get(scope) === snapshot) snapshots.delete(scope) })

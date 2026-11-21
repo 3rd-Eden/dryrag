@@ -1,5 +1,6 @@
 import { EtcdLockFailedError } from 'etcd3'
 import pRetry from 'p-retry'
+import { definePlugin } from './plugins.js'
 
 /** Pass an etcd3 client shared by the application. The caller owns its connection. */
 export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs = 300_000 } = {}) {
@@ -60,4 +61,8 @@ export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs
   }
 
   return { storage, withClaim }
+}
+
+export function etcdPlugin(client, options) {
+  return definePlugin({ name: 'etcd', provides: createEtcdStore(client, options) })
 }

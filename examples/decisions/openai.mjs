@@ -1,4 +1,5 @@
 import { instructions, selection } from './selection.mjs'
+import { definePlugin } from '../../src/plugins.js'
 
 export function openaiJudge(client, model = 'gpt-6-luna', onUsage) {
   return async function judge(input) {
@@ -18,4 +19,8 @@ export function openaiJudge(client, model = 'gpt-6-luna', onUsage) {
     if (answer?.type === 'refusal') return { action: 'needs-context' }
     return result(answer)
   }
+}
+
+export function openaiPlugin(client, model, onUsage) {
+  return definePlugin({ name: 'openai', provides: { judge: openaiJudge(client, model, onUsage) } })
 }

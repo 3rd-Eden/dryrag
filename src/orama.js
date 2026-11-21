@@ -1,6 +1,7 @@
 import { create, insertMultiple, search } from '@orama/orama'
 import { digest } from './keys.js'
 import { artifactSummary } from './summary.js'
+import { definePlugin } from './plugins.js'
 
 // Build one immutable snapshot. A new published revision replaces the snapshot.
 export async function createRetrieval(artifacts, { embed, dimensions = 384, vectors = new Map(), previousVectors, cache, embeddingModel } = {}) {
@@ -90,4 +91,10 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       return { candidates, eligibleCount }
     }
   }
+}
+
+export function oramaPlugin(retrievalOptions) {
+  return definePlugin({
+    name: 'orama', provides: { createIndex: createRetrieval, ...(retrievalOptions && { retrievalOptions }) }
+  })
 }
