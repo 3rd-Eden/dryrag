@@ -8,8 +8,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { countTokens } from 'gpt-tokenizer'
 import { z } from 'zod'
 import { createDryragMcpServer } from 'dryrag/mcp'
-import { runUiBenchmark } from '../examples/ui.mjs'
-import { runSkillBenchmark } from '../examples/skill.mjs'
+import { runUiBenchmark } from 'dryrag/examples/ui'
+import { runSkillBenchmark } from 'dryrag/examples/skill'
 
 async function call(client, name, args, budget) {
   const result = await client.callTool({ name, arguments: args })
@@ -77,7 +77,7 @@ test('independent MCP clients complete the json-render and repository skill benc
   t.after(() => rm(directory, { recursive: true, force: true }))
   const ui = await runUiBenchmark({ directory, resolveArtifact })
   assert.deepEqual(ui.steps.map(step => step.generationCalls), [1, 0, 1, 1, 0])
-  const skill = await runSkillBenchmark({ directory, projectDir: join(import.meta.dirname, '..'), resolveArtifact })
+  const skill = await runSkillBenchmark({ directory, resolveArtifact })
   assert.equal(skill.generations, 2)
   assert.equal(skill.current.command, 'npm run test:contracts')
 })

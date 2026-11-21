@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createDryrag } from 'dryrag'
 import { openDiskStore } from 'dryrag/disk'
-import { generateBookingSpec, runUiBenchmark } from '../examples/ui.mjs'
+import { generateBookingSpec, runUiBenchmark } from 'dryrag/examples/ui'
 
 test('independent agents render fresh flight data and persist a restaurant view repair', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dryrag-ui-test-'))

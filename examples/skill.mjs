@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { findPackageJSON } from 'node:module'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import { createDryrag } from 'dryrag'
@@ -122,17 +123,29 @@ export async function openSkillAgent({ repoDir, storeDir, createSkill = createRe
 
 // A small checkout assembled from this project's actual source. Only this controlled
 // directory runs commands, using installed dependencies and the provider tests' offline clients.
-export async function runSkillBenchmark({ directory, createSkill = createRepositorySkill, judge, projectDir = process.cwd(),
+export async function runSkillBenchmark({ directory, createSkill = createRepositorySkill, judge, projectDir = join(import.meta.dirname, '..'),
   resolveArtifact = (agent, request) => agent.resolve(request) }) {
   await mkdir(directory, { recursive: true })
   const runDir = await mkdtemp(join(directory, 'skill-run-'))
   const repoDir = join(runDir, 'repo')
   const storeDir = join(runDir, 'store')
   await mkdir(join(repoDir, 'test'), { recursive: true })
-  await cp(join(projectDir, 'package.json'), join(repoDir, 'package.json'))
-  await cp(join(projectDir, 'examples/decisions'), join(repoDir, 'examples/decisions'), { recursive: true })
+  const manifest = JSON.parse(await readFile(join(projectDir, 'package.json'), 'utf8'))
+  await writeFile(join(repoDir, 'package.json'), JSON.stringify({
+    name: manifest.name + '-provider-contracts', type: 'module', scripts: { test: manifest.scripts.test }
+  }))
   await cp(join(projectDir, 'test/decisions.test.js'), join(repoDir, 'test/decisions.test.js'))
-  await symlink(join(projectDir, 'node_modules'), join(repoDir, 'node_modules'), 'dir')
+  // Give the disposable checkout the same public packages that the host installed.
+  const packages = {
+    dryrag: join(import.meta.dirname, '..'),
+    openai: dirname(findPackageJSON('openai', import.meta.url)),
+    '@typesafe-ai/sdk': dirname(findPackageJSON('@typesafe-ai/sdk', import.meta.url))
+  }
+  for (const [name, location] of Object.entries(packages)) {
+    const target = join(repoDir, 'node_modules', name)
+    await mkdir(dirname(target), { recursive: true })
+    await symlink(location, target, 'junction')
+  }
 
   const scope = 'dryrag/provider-contracts'
   const visits = []
@@ -175,9 +188,9 @@ export async function runSkillBenchmark({ directory, createSkill = createReposit
   await writeFile(join(repoDir, 'README.md'), '# A new project title\n')
   assert.deepEqual(await visit(question), first)
   const manifestPath = join(repoDir, 'package.json')
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
-  manifest.scripts = { 'test:contracts': manifest.scripts.test }
-  await writeFile(manifestPath, JSON.stringify(manifest))
+  const revisedManifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  revisedManifest.scripts = { 'test:contracts': revisedManifest.scripts.test }
+  await writeFile(manifestPath, JSON.stringify(revisedManifest))
   const revised = await visit(question)
   const nextAgent = await visit('Which command runs the repository tests locally?')
   assert.deepEqual(nextAgent, revised)

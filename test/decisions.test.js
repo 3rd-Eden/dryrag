@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { TypeSafeClient } from '@typesafe-ai/sdk'
 import OpenAI from 'openai'
-import { jevJudge } from '../examples/decisions/jev.mjs'
-import { openaiJudge } from '../examples/decisions/openai.mjs'
+import { jevJudge } from 'dryrag/decisions/jev'
+import { openaiJudge } from 'dryrag/decisions/openai'
 
 const request = { intent: 'Cancel a booking', scope: 'booking' }
 const candidate = {
@@ -63,7 +63,7 @@ test('refusal abstains, and unknown choices and service errors surface as failur
 })
 
 test('intent judging asks about the goal before sending scoped candidate evidence', async () => {
-  const { intentJudge } = await import('../examples/decisions/intent.mjs')
+  const { intentJudge } = await import('dryrag/decisions/intent')
   const requests = []
   const question = 'What do you want to do with the booking?'
   const decisions = [

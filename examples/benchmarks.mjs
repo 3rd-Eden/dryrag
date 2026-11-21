@@ -1,12 +1,9 @@
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { runUiBenchmark } from './ui.mjs'
-import { runSkillBenchmark } from './skill.mjs'
 
 const scenario = process.argv[2]
 if (!['ui', 'skill'].includes(scenario)) throw new Error('Choose the ui or skill example')
-const root = resolve(import.meta.dirname, '..')
-const output = join(root, '.cache', 'benchmarks')
+const output = resolve('.cache', 'benchmarks')
 await mkdir(output, { recursive: true })
 const directory = await mkdtemp(join(output, scenario + '-'))
 const options = { directory }
@@ -40,6 +37,8 @@ if (judge === 'openai') {
   throw new Error('Choose openai, jev or local-intent, or leave DRYRAG_EXAMPLE_JUDGE unset')
 }
 
-const report = scenario === 'ui' ? await runUiBenchmark(options) : await runSkillBenchmark({ ...options, projectDir: root })
+const report = scenario === 'ui'
+  ? await (await import('./ui.mjs')).runUiBenchmark(options)
+  : await (await import('./skill.mjs')).runSkillBenchmark(options)
 console.log(JSON.stringify({ scenario, generator: model ?? 'deterministic', modelCalls,
   judge: judge ?? 'domain fixture', ...report }, null, 2))

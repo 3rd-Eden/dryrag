@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import test from 'node:test'
-import { createRepositorySkill, readSkillInstructions, runSkillBenchmark } from '../examples/skill.mjs'
+import { createRepositorySkill, readSkillInstructions, runSkillBenchmark } from 'dryrag/examples/skill'
 
 test('independent agents discover, follow and refresh the testing skill for a real checkout', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dryrag-skill-test-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const calls = []
   const report = await runSkillBenchmark({
-    directory, projectDir: resolve(import.meta.dirname, '..'),
+    directory,
     createSkill(input) {
       assert.match(input.files['test/decisions.test.js'], /Jev sends a bounded choice/)
       calls.push({ previous: input.previous?.revision, testScript: input.testScript })

@@ -1,0 +1,191 @@
+{
+  "artifacts": [
+    {
+      "id": "departure-details",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "ui",
+      "description": "Reusable json-render flight details. Display the flight number, departure gate, scheduled departure and delay using current booking data.",
+      "catalog": "booking-view-v1"
+    },
+    {
+      "id": "flight-updates",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "skill",
+      "description": "Subscribe to the dispatch service for outbound flight status and gate-change events.",
+      "entries": [
+        "subscribeStatus"
+      ]
+    },
+    {
+      "id": "dining-details",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "ui",
+      "description": "Reusable json-render restaurant reservation details. Show the diner, restaurant, table number and party size.",
+      "catalog": "booking-view-v1"
+    },
+    {
+      "id": "dining-amendment",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "skill",
+      "description": "Call the restaurant booking service to change the number of guests on a reservation."
+    },
+    {
+      "id": "cancel-dialog",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "ui",
+      "description": "A json-render dialog that asks the diner to confirm before cancelling a reservation.",
+      "catalog": "booking-view-v1"
+    },
+    {
+      "id": "project-tests",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "skill",
+      "description": "Repository instructions for working with the automated test suite.",
+      "files": {
+        "references/tasks.md": "Project automation commands\nnpm run contracts:verify checks the provider request and response formats against the stored API contract.\n"
+      },
+      "passages": [
+        {
+          "label": "npm run contracts:verify",
+          "file": "references/tasks.md",
+          "span": [
+            28,
+            134
+          ]
+        }
+      ]
+    },
+    {
+      "id": "visual-tests",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "skill",
+      "description": "Repository instructions for running the UI test suite.",
+      "files": {
+        "references/tasks.md": "Project automation commands\nnpm run visuals:verify compares rendered booking screens against their stored reference images.\n"
+      },
+      "passages": [
+        {
+          "label": "npm run visuals:verify",
+          "file": "references/tasks.md",
+          "span": [
+            28,
+            123
+          ]
+        }
+      ]
+    },
+    {
+      "id": "test-results",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "ui",
+      "description": "A json-render history view. Show the result, duration and date for prior test jobs without running the test suite.",
+      "catalog": "booking-view-v1"
+    },
+    {
+      "id": "project-release",
+      "scope": "checkout",
+      "revision": "r1",
+      "kind": "skill",
+      "description": "Repository instructions to package and publish the library to the internal registry.",
+      "entries": [
+        "npm publish"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "scope": "checkout",
+      "kind": "ui",
+      "intent": "Render my outbound flight's gate, scheduled time, and delay using live data.",
+      "action": "reuse",
+      "expected": "departure-details"
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "Subscribe the operations service to gate reassignment events for a departing plane.",
+      "action": "reuse",
+      "expected": "flight-updates"
+    },
+    {
+      "scope": "checkout",
+      "kind": "ui",
+      "intent": "Display the restaurant reservation with the diner and how many people are coming.",
+      "action": "reuse",
+      "expected": "dining-details"
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "Change the guest count on my reservation by calling the restaurant service.",
+      "action": "reuse",
+      "expected": "dining-amendment"
+    },
+    {
+      "scope": "checkout",
+      "kind": "ui",
+      "intent": "Show the diner a final cancellation confirmation before releasing their table.",
+      "action": "reuse",
+      "expected": "cancel-dialog"
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "What can run this checkout's UI screenshot comparison with npm run visuals:verify?",
+      "action": "reuse",
+      "expected": "visual-tests",
+      "requiresPassage": "npm run visuals:verify"
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "Use npm run contracts:verify to check provider response formats against the stored API contract. Which project guide covers this?",
+      "action": "reuse",
+      "expected": "project-tests",
+      "requiresPassage": "npm run contracts:verify"
+    },
+    {
+      "scope": "checkout",
+      "kind": "ui",
+      "intent": "Open the page listing earlier test runs with their duration and pass status.",
+      "action": "reuse",
+      "expected": "test-results"
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "Push the tested package to our internal npm registry.",
+      "action": "reuse",
+      "expected": "project-release"
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "I need something for this repository.",
+      "action": "needs-context",
+      "expected": null
+    },
+    {
+      "scope": "checkout",
+      "kind": "ui",
+      "intent": "Prepare a display of the kitchen's current ingredient inventory.",
+      "action": "missing",
+      "expected": null
+    },
+    {
+      "scope": "checkout",
+      "kind": "skill",
+      "intent": "Translate the source comments from German into Portuguese.",
+      "action": "missing",
+      "expected": null
+    }
+  ]
+}

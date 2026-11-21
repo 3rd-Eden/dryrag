@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -9,29 +9,25 @@ const root = join(import.meta.dirname, '..')
 const consumer = await mkdtemp(join(tmpdir(), 'dryrag-consumer-'))
 try {
   const manifest = JSON.parse(await readFile(join(root, 'package.json')))
-  const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', consumer], { cwd: root })
-  const tarball = join(consumer, JSON.parse(stdout)[0].filename)
-  await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'dryrag-consumer', type: 'module',
-    scripts: { test: 'node --test test/*.test.js' } }))
-  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarball], { cwd: consumer })
-  // These are the host's existing optional integrations. Only DRYRAG itself
-  // must come from the tarball. Keep the fixture independent of npm workspaces.
-  for (const pkg of Object.keys(manifest.devDependencies)) {
-    const destination = join(consumer, 'node_modules', pkg)
-    await mkdir(dirname(destination), { recursive: true })
-    await symlink(join(root, 'node_modules', pkg), destination, 'dir').catch(error => {
-      if (error.code !== 'EEXIST') throw error
-    })
+  const tarballs = []
+  for (const cwd of [root, join(root, 'test/fixtures/consumer-memory')]) {
+    const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', consumer], { cwd })
+    tarballs.push(join(consumer, JSON.parse(stdout)[0].filename))
   }
-  await cp(join(root, 'examples'), join(consumer, 'examples'), { recursive: true })
-  const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'mcp.test.js', 'fixtures/mcp-host.mjs']
-  for (const path of tests) {
+  // Install the package as a user would, along with the optional dependencies for these scenarios.
+  const hostPackages = ['@json-render/core', '@json-render/react', '@modelcontextprotocol/client',
+    '@modelcontextprotocol/server', '@typesafe-ai/sdk', 'openai', 'proper-lockfile', 'react', 'react-dom', 'unstorage', 'yaml']
+  const dependencies = Object.fromEntries(hostPackages.map(pkg => [pkg, manifest.devDependencies[pkg]]))
+  await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'dryrag-consumer', type: 'module', dependencies }))
+  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...tarballs], { cwd: consumer })
+
+  const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'mcp.test.js', 'packed-consumer.mjs']
+  for (const path of [...tests, 'fixtures/mcp-host.mjs']) {
     const target = join(consumer, 'test', path)
     await mkdir(dirname(target), { recursive: true })
     await cp(join(root, 'test', path), target)
   }
-  const result = await run(process.execPath, ['--test', ...tests.filter(path => path.endsWith('.test.js'))],
-    { cwd: join(consumer, 'test') })
+  const result = await run(process.execPath, ['--test', ...tests], { cwd: join(consumer, 'test') })
   process.stdout.write(result.stdout)
 } finally {
   await rm(consumer, { recursive: true, force: true })

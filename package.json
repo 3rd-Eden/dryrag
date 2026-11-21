@@ -22,7 +22,8 @@
     "example:ui": "node examples/benchmarks.mjs ui",
     "example:skill": "node examples/benchmarks.mjs skill",
     "test:e2e": "node --test test/ui-e2e.test.js test/skill-e2e.test.js",
-    "test:packed": "node scripts/test-package.mjs"
+    "test:packed": "node scripts/test-package.mjs",
+    "eval:release": "node evals/retrieval/release.mjs"
   },
   "exports": {
     ".": "./src/dryrag.js",
@@ -33,14 +34,19 @@
     "./mcp": "./src/mcp.js",
     "./etcd": "./src/etcd.js",
     "./git": "./src/git.js",
-    "./decisions/intent": "./examples/decisions/intent.mjs"
+    "./decisions/intent": "./examples/decisions/intent.mjs",
+    "./examples/ui": "./examples/ui.mjs",
+    "./examples/skill": "./examples/skill.mjs",
+    "./examples/live": "./examples/live.mjs"
   },
   "engines": {
     "node": ">=26"
   },
   "files": [
     "src",
-    "examples/decisions",
+    "examples",
+    "test/decisions.test.js",
+    "docs/plugins.md",
     "README.md"
   ],
   "dependencies": {
@@ -71,7 +77,13 @@
     "unstorage": "^2.0.0-beta.0",
     "simple-git": "^4.1.0",
     "@modelcontextprotocol/server": "^2.4.0",
-    "etcd3": "^1.1.2"
+    "etcd3": "^1.1.2",
+    "@json-render/core": "^0.23.2",
+    "@json-render/react": "^0.23.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "yaml": "^2.9.1",
+    "openai": "^7.61.0"
   },
   "peerDependenciesMeta": {
     "@typesafe-ai/sdk": {
@@ -90,6 +102,24 @@
       "optional": true
     },
     "etcd3": {
+      "optional": true
+    },
+    "@json-render/core": {
+      "optional": true
+    },
+    "@json-render/react": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "yaml": {
+      "optional": true
+    },
+    "openai": {
       "optional": true
     }
   }
