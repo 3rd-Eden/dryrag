@@ -107,8 +107,8 @@ test('leases fence multi-item writes, compare-only inputs, and immutable revisio
   await storage.setItem(revision, original)
   await storage.setItem(revision, original)
   await assert.rejects(storage.setItem(revision, { revision: 'v2' }), /different bytes/)
-  assert.deepEqual(await storage.getKeys('dryrag:heads:'), [key])
-  assert.deepEqual(await storage.getItems([key, other]), [{ key, value: original }, { key: other, value: null }])
+  assert.deepEqual(await storage.getItem(key), original)
+  assert.equal(await storage.getItem(other), null)
 })
 
 test('etcd merges content and redirects the duplicate in one conditional transaction', live, async t => {
@@ -124,9 +124,9 @@ test('etcd merges content and redirects the duplicate in one conditional transac
   const request = { scope, canonical, duplicate, artifact: merged }
   const result = await library.reconcile(request)
   assert.equal(result.status, 'merged')
-  const fresh = createDryrag({ ...store, storage: { ...store.storage,
-    getKeys() { assert.fail('Expected one etcd range read for the scope') }
-  } })
+  const fresh = createDryrag(store)
+  assert.equal((await store.storage.listHeads(scope)).length, 2)
+  assert.deepEqual(await store.storage.listHeads('another-scope'), [])
   assert.equal((await fresh.search({ scope, key: duplicate.id })).match.id, canonical.id)
   const current = await fresh.read({ scope, id: duplicate.id })
   assert.equal(current.id, canonical.id)

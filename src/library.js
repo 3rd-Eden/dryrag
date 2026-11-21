@@ -104,7 +104,7 @@ export function createArtifactLibrary(options, createSearch) {
 
   async function discover(request, resolving = false) {
     const { scope } = request
-    const heads = options.listHeads ? await options.listHeads(scope) :
+    const heads = storage.listHeads ? await storage.listHeads(scope) :
       (await storage.getItems(await storage.getKeys(headPrefix(scope)))).map(row => row.value).filter(Boolean)
     const published = publisher ? await publisher.list({ scope }) : heads
     const candidates = new Map(published.map(head => [head.id, head]))

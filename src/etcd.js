@@ -11,8 +11,10 @@ export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs
   const data = db.namespace('data/')
   const storage = {
     getItem: key => data.get(key).json(),
-    getKeys: (prefix = '') => data.getAll().prefix(prefix).keys(),
-    getItems: keys => Promise.all(keys.map(async key => ({ key, value: await data.get(key).json() }))),
+    // One range read observes the same commit for every head in the scope.
+    async listHeads(scope) {
+      return Object.values(await data.getAll().prefix(headPrefix(scope)).json())
+    },
     async setItem(key, artifact) {
       if (!key.startsWith('dryrag:revisions:')) throw new Error('Use a fenced commit to write a head or a work record')
       const bytes = JSON.stringify(artifact)
@@ -60,10 +62,5 @@ export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs
     }
   }
 
-  // A single etcd range read observes the same commit for every head in the scope.
-  async function listHeads(scope) {
-    return Object.values(await data.getAll().prefix(headPrefix(scope)).json())
-  }
-
-  return { storage, withClaim, listHeads }
+  return { storage, withClaim }
 }

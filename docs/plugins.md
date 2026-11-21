@@ -61,7 +61,7 @@ Two separate Node 26 processes verified this configuration with db0 0.4.2 and Un
 | `blobs.getItem(key)`, `blobs.setItem(key, artifact)` | Read and store complete immutable revisions. Defaults to `storage`. A successful write must be visible to the workers that can publish or recover it. |
 | `withClaim({ scope, id, ids? }, work)` | Acquire exclusive ownership of the ID and any additional IDs. Return the result of `await work(guard)` and retain ownership until that promise settles. |
 
-Discovery uses the existing Unstorage batch methods. If your authority can read all artifact heads for a scope in one transaction, you can pass `listHeads(scope)` alongside `storage`. The etcd integration uses one range read so a reader sees both sides of a committed merge together.
+Discovery uses the existing Unstorage batch methods for ordinary drivers. The etcd integration reads a scope's artifact heads in one etcd3 range request so a reader sees both sides of a committed merge together. It delegates individual reads to the same client and accepts a revision write only if the bytes are new or identical. Use your existing etcd3 client for general key enumeration or bulk reads.
 
 Keys belong to DRYRAG. Pass them unchanged to the provider, including their prefixes. Preserve JSON objects, arrays, strings, numbers, booleans and null across round trips. Isolate the store by application or tenant as appropriate. The heads used for eligibility and revision comparisons must reflect committed writes. A delayed search index can rank candidates, while the storage authority determines which revision is current. Keep historical revision keys readable after an update or alias. An immutable revision can be retried with identical content. Reject attempts to replace its bytes.
 
