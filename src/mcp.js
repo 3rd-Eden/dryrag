@@ -9,7 +9,7 @@ const query = { intent: name.optional(), key: name.optional(), kind: name.option
 const persist = z.enum(['await', 'background']).optional()
 const artifact = z.strictObject({
   kind: name, catalog: name.optional(), description: name, entries: z.array(name).optional(),
-  files: z.record(name, z.string()), passages: passageList.optional(), source: z.json().optional()
+  files: z.record(name, z.string()), passages: passageList.optional(), searchableFiles: z.array(name).optional(), source: z.json().optional()
 })
 const instructionsDefault = 'Search for a reusable artifact first. Inspect a pinned excerpt when the match is uncertain. Resolve a suitable artifact and read its revision for delivery. Check background work before using its revision.'
 

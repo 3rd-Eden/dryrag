@@ -85,7 +85,8 @@ test('independent MCP clients complete the json-render and repository skill benc
 test('an MCP agent finds a symbol inside a reference file and fetches its pinned passage', async t => {
   const { createDryrag } = await import('dryrag')
   const { createStorage } = await import('unstorage')
-  const library = createDryrag({ storage: createStorage(), withClaim: (_ref, work) => work(), validate() {} })
+  const library = createDryrag({ storage: createStorage(), withClaim: (_ref, work) => work(), validate() {},
+    retrievalOptions: { indexPassageText: true } })
   const server = createDryragMcpServer({ library, scope: 'providers', evidenceTokens: 500 })
   const client = new Client({ name: 'inspection-test', version: '1' })
   const [host, peer] = InMemoryTransport.createLinkedPair()
@@ -96,7 +97,8 @@ test('an MCP agent finds a symbol inside a reference file and fetches its pinned
   const text = 'Private setup instructions.\n' + line
   const span = [text.indexOf(line), text.length]
   const created = await call(client, 'cas', { id: 'guide', expected: null, artifact: {
-    kind: 'skill', description: 'Handle an incoming notification', files: { [file]: text },
+    kind: 'skill', description: 'Handle an incoming notification', files: { [file]: text, 'interface.ts': '// Interface\nexport function parseEnvelope() {}' },
+    searchableFiles: ['interface.ts'],
     passages: [{ file, label: 'verifyDeliveryMac', span }]
   } })
   const found = await call(client, 'search', { intent: 'verifyDeliveryMac' }, 500)
@@ -106,6 +108,8 @@ test('an MCP agent finds a symbol inside a reference file and fetches its pinned
   const [pointer] = hit.passages
   assert.equal(await call(client, 'inspect', { id: hit.id, revision: hit.revision,
     file: pointer.file, span: pointer.span }, 500), line)
+  const api = await call(client, 'search', { intent: 'parseEnvelope' }, 500)
+  assert.equal(api.candidates[0].passages[0].file, 'interface.ts')
 })
 
 test('resolve asks for clarification before generation and reuses the revision after the agent answers', async t => {

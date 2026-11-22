@@ -257,3 +257,23 @@ test('content indexing reads only declared published spans and reuses unchanged 
   assert.deepEqual((await find('waterfall')).candidates, [])
   assert.equal((await find('broadcasting')).candidates[0].id, 'first')
 })
+
+test('a named API in prose leaves evidence space for its source in a crowded scope', async () => {
+  const library = createDryrag({ storage: createStorage(), withClaim: (_ref, run) => run(), validate() {},
+    retrievalOptions: { indexPassageText: true }, judge: async ({ candidates, inspect }) => {
+      assert.equal(candidates[0].id, 'messenger')
+      assert.ok(candidates.length <= 3)
+      const source = await inspect({ id: candidates[0].id, ...candidates[0].passages[0] })
+      assert.match(source, /export function makeMessenger/)
+      return { action: 'select', id: candidates[0].id }
+    } })
+  for (const id of ['messenger', ...Array.from({ length: 15 }, (_, i) => 'module-' + i)]) {
+    const code = id === 'messenger' ? '// Transport\nexport function makeMessenger() {}' : 'Generic package documentation'
+    await library.cas({ scope, id, expected: null, artifact: { kind: 'skill',
+      description: id === 'messenger' ? 'Transport adapter' : 'Which API does this package expose?',
+      files: { 'api.js': code }, searchableFiles: ['api.js'] } })
+  }
+  const found = await library.search({ scope, intent: 'Which package exposes makeMessenger?' })
+  assert.equal(found.match.id, 'messenger')
+  assert.ok(found.omitted > 0)
+})

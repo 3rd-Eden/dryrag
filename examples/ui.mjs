@@ -151,7 +151,7 @@ export async function runUiBenchmark({ directory, generateSpec = generateBooking
   for (const [visit, definition, intent, booking] of visits) {
     let generationCalls = 0
     const rag = await createDryrag({
-      plugins: async host => { host.use(diskPlugin, { directory }) }, judge, validate,
+      plugins: async host => { host.use(diskPlugin, { directory }) }, judge, validate, retrievalOptions: { indexPassageText: true },
       assess({ artifact, request }) {
         const missing = missingFields(readSpec(artifact), request.fields)
         return missing.length ? { state: 'repair', reason: `Missing visible fields: ${missing.join(', ')}` } : { state: 'fresh' }
@@ -172,7 +172,7 @@ export async function runUiBenchmark({ directory, generateSpec = generateBooking
         const prompt = JSON.stringify({ intent, title: request.title, fields: request.fields, reason, previous: priorSpec }) +
           '\nAvailable state paths (copy verbatim): ' + paths.join(', ')
         const spec = await generateSpec({ system, prompt, schema: outputSchema(request.fields), request, previous: priorSpec, reason })
-        return { description: request.description, files: { 'ui.json': JSON.stringify(spec, null, 2) } }
+        return { description: request.description, searchableFiles: ['ui.json'], files: { 'ui.json': JSON.stringify(spec, null, 2) } }
       }
     })
     try {

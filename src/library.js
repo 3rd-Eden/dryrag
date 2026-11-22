@@ -10,7 +10,7 @@ const ref = z.object({ scope: name, id: name, revision: z.uuid().optional() })
 const pinned = z.object({ id: name, revision: z.uuid() })
 const draft = z.object({
   description: name, files: z.record(name, z.string()).refine(files => Object.keys(files).length > 0),
-  entries: z.array(name).optional(), passages: passageList.optional(), source: z.json().optional()
+  entries: z.array(name).optional(), passages: passageList.optional(), searchableFiles: z.array(name).optional(), source: z.json().optional()
 })
 const assessment = z.object({
   state: z.enum(['fresh', 'stale', 'repair', 'unknown']), reason: name.optional()
@@ -201,6 +201,17 @@ export function createArtifactLibrary(options, createSearch) {
     const artifact = { ...draft.parse(content), ...identity, kind: name.parse(request.kind),
       ...(request.catalog && { catalog: name.parse(request.catalog) }), revision,
       parentRevision: previous?.revision ?? null }
+    if (artifact.searchableFiles) {
+      const selected = new Set(artifact.searchableFiles)
+      artifact.passages = (artifact.passages ?? []).filter(p => !selected.has(p.file))
+      for (const file of selected) {
+        if (!Object.hasOwn(artifact.files, file)) throw new Error('Searchable file is missing: ' + file)
+        for (const match of artifact.files[file].matchAll(/[\s\S]{1,650}(?:\n|[ \t]|$)|[\s\S]{1,650}/g)) {
+          const label = match[0].trim().split(/\r?\n/, 1)[0].slice(0, 64).trim()
+          if (label) artifact.passages.push({ file, label, span: [match.index, match.index + match[0].length] })
+        }
+      }
+    }
     for (const { label, file, span: [start, end] } of artifact.passages ?? []) {
       if (!Object.hasOwn(artifact.files, file) || end > artifact.files[file].length ||
           !artifact.files[file].slice(start, end).includes(label)) {
