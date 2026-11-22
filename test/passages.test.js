@@ -231,3 +231,29 @@ test('a target question requires a second supported catalog within the evidence 
   assert.equal(limited.result.question, undefined)
   assert.equal(limited.checks.length, 0)
 })
+
+test('content indexing reads only declared published spans and reuses unchanged revision bytes', async () => {
+  const storage = createStorage()
+  const bytes = createStorage()
+  let reads = 0
+  const library = createDryrag({ storage, blobs: {
+    getItem(key) { reads++; return bytes.getItem(key) },
+    setItem: bytes.setItem.bind(bytes)
+  }, withClaim: (_ref, run) => run(), validate() {}, retrievalOptions: { indexPassageText: true } })
+  async function put(id, expected, capability) {
+    const text = 'Operation\n' + capability
+    return library.cas({ scope, id, expected, artifact: { kind: 'skill', description: 'Package guide',
+      files: { [file]: text + '\nundisclosed' }, passages: [{ file, label: 'Operation', span: [0, text.length] }] } })
+  }
+  const first = (await put('first', null, 'waterfall')).artifact
+  const find = intent => library.search({ scope, intent })
+  assert.equal((await find('waterfall')).candidates[0].id, 'first')
+  assert.deepEqual((await find('undisclosed')).candidates, [])
+  await put('second', null, 'templates')
+  reads = 0
+  assert.equal((await find('templates')).candidates[0].id, 'second')
+  assert.equal(reads, 1)
+  await put('first', first.revision, 'broadcasting')
+  assert.deepEqual((await find('waterfall')).candidates, [])
+  assert.equal((await find('broadcasting')).candidates[0].id, 'first')
+})

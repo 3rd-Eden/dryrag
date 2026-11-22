@@ -3,17 +3,21 @@ import { digest } from './keys.js'
 import { artifactSummary } from './summary.js'
 
 // Build one immutable snapshot. A new published revision replaces the snapshot.
-export async function createRetrieval(artifacts, { embed, dimensions = 384, vectors = new Map(), previousVectors, cache, embeddingModel } = {}) {
+export async function createRetrieval(artifacts, { embed, dimensions = 384, vectors = new Map(), previousVectors, cache, embeddingModel, indexPassageText = false, readPassages } = {}) {
   if (cache && !embeddingModel) throw new Error('Specify the embedding model and version for the vector cache')
+  if (indexPassageText && !readPassages) throw new Error('Passage text indexing requires a revision reader')
   const summaries = new Map()
   const schema = { scope: 'enum', kind: 'enum', catalog: 'enum', text: 'string' }
+  if (indexPassageText) schema.body = 'string'
   if (embed) schema.vector = `vector[${dimensions}]`
   const index = create({ schema })
   const passageIndex = artifacts.some(item => item.passages?.length)
-    ? create({ schema: { parent: 'enum', label: 'string', position: 'number' } }) : null
+    ? create({ schema: { parent: 'enum', text: 'string', position: 'number' } }) : null
   for (let start = 0; start < artifacts.length; start += 32) {
     const batch = artifacts.slice(start, start + 32).map(item => artifactSummary.parse(item))
     const texts = batch.map(item => [item.id, item.description, ...(item.entries ?? []), ...(item.passages ?? []).map(p => p.label)].join('\n'))
+    const bodies = await Promise.all(batch.map(item => indexPassageText && item.state === 'published' && item.passages?.length
+      ? readPassages(item) : []))
     const versions = batch.map((item, i) => JSON.stringify([item.scope, item.id, item.revision, item.state, texts[i]]))
     if (embed) {
       const missing = []
@@ -37,8 +41,8 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       }
     }
     if (passageIndex) {
-      const rows = batch.flatMap(item => (item.passages ?? []).map(({ label }, position) => ({
-        parent: JSON.stringify([item.scope, item.id]), label, position
+      const rows = batch.flatMap((item, i) => (item.passages ?? []).map(({ label }, position) => ({
+        parent: JSON.stringify([item.scope, item.id]), position, text: bodies[i][position] ?? label
       })))
       if (rows.length) await insertMultiple(passageIndex, rows)
     }
@@ -47,7 +51,7 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       if (summaries.has(id)) throw new Error('Duplicate artifact ID in scope: ' + id)
       summaries.set(id, item)
       return {
-        id, text: texts[i], scope: item.scope, kind: item.kind, catalog: item.catalog ?? '',
+        id, text: texts[i], ...(indexPassageText && { body: bodies[i].join('\n') }), scope: item.scope, kind: item.kind, catalog: item.catalog ?? '',
         ...(embed && { vector: vectors.get(versions[i]) })
       }
     }))
@@ -72,7 +76,7 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       if (catalog) where.catalog = { eq: catalog }
       const { count: eligibleCount } = await search(index, { where, limit: 0 })
       if (eligibleCount === 0) return { candidates: [], eligibleCount }
-      const params = { term: intent, properties: ['text'], where, limit: 12 }
+      const params = { term: intent, properties: indexPassageText ? ['text', 'body'] : ['text'], where, limit: 12 }
       if (embed) {
         const [value] = await embed([intent])
         Object.assign(params, { mode: 'hybrid', similarity: 0, vector: { property: 'vector', value } })
@@ -81,7 +85,7 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       const candidates = await Promise.all(hits.map(async hit => {
         const item = structuredClone(summaries.get(hit.id))
         if (item.passages?.length) {
-          const matches = await search(passageIndex, { term: intent, properties: ['label'],
+          const matches = await search(passageIndex, { term: intent, properties: ['text'],
             where: { parent: { eq: hit.id } }, limit: 2 })
           // A paraphrase can match the parent without sharing words with a command name.
           item.passages = matches.hits.length ? matches.hits.map(match => item.passages[match.document.position]) :

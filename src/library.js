@@ -153,8 +153,25 @@ export function createArtifactLibrary(options, createSearch) {
       let snapshot = snapshots.get(scope)
       if (!snapshot || snapshot.version !== version) {
         const vectors = new Map()
-        const index = Promise.resolve(options.createIndex(visible, { ...options.retrievalOptions, vectors, previousVectors: snapshot?.vectors }))
-        snapshot = { version, vectors, retrieval: index }
+        // Only published, declared spans enter the content index. Reuse them until
+        // their immutable revision leaves this scope's current snapshot.
+        const bodies = new Map()
+        const previousBodies = snapshot?.bodies
+        const index = Promise.resolve(options.createIndex(visible, {
+          ...options.retrievalOptions, vectors, previousVectors: snapshot?.vectors,
+          async readPassages(item) {
+            const key = JSON.stringify([item.id, item.revision])
+            let texts = previousBodies?.get(key)
+            if (!texts) {
+              const artifact = await lookup(item)
+              if (!artifact) throw new Error('Published passage revision unavailable')
+              texts = item.passages.map(({ file, span }) => artifact.files[file].slice(...span))
+            }
+            bodies.set(key, texts)
+            return texts
+          }
+        }))
+        snapshot = { version, vectors, bodies, retrieval: index }
         snapshots.set(scope, snapshot)
         index.catch(() => { if (snapshots.get(scope) === snapshot) snapshots.delete(scope) })
       }
