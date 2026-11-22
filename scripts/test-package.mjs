@@ -16,12 +16,12 @@ try {
   }
   // Install the package as a user would, along with the optional dependencies for these scenarios.
   const hostPackages = ['@json-render/core', '@json-render/react', '@modelcontextprotocol/client',
-    '@modelcontextprotocol/server', '@typesafe-ai/sdk', 'openai', 'proper-lockfile', 'react', 'react-dom', 'unstorage', 'yaml']
+    '@modelcontextprotocol/server', '@typesafe-ai/sdk', 'openai', 'proper-lockfile', 'react', 'react-dom', 'simple-git', 'semver', 'unstorage', 'yaml']
   const dependencies = Object.fromEntries(hostPackages.map(pkg => [pkg, manifest.devDependencies[pkg]]))
   await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'dryrag-consumer', type: 'module', dependencies }))
   await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...tarballs], { cwd: consumer })
 
-  const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'mcp.test.js', 'packed-consumer.mjs']
+  const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'project-skills.test.js', 'mcp.test.js', 'packed-consumer.mjs']
   for (const path of [...tests, 'fixtures/mcp-host.mjs']) {
     const target = join(consumer, 'test', path)
     await mkdir(dirname(target), { recursive: true })

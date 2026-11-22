@@ -59,7 +59,8 @@ Use Node.js 26 and run `npm ci` in the checkout.
 | --- | --- |
 | `npm run example:ui` | An agent generates a json-render flight view. Another agent finds it and renders a different booking without generation. A later agent adds the missing party size to a restaurant reservation view. Open the resulting HTML files to compare the revisions. |
 | `npm run example:skill` | Agents generate and use a repository testing skill, reuse it after an unrelated edit, and refresh it after the repository's test command changes. Inspect the resulting `SKILL.md` and its testing reference. |
-| `npm run test:e2e` | Run both scenarios with their repeatable local generators and assert the outcomes. |
+| `npm run example:skill -- ../supply ../replaces` | Create or refresh one capability skill per checkout in a persistent library. |
+| `npm run test:e2e` | Run the UI and both skill scenarios with their repeatable local generators and assert the outcomes. |
 
 The examples open a new agent and store handle on each visit. They use the same public `createDryrag({ storage, withClaim, judge, generate, assess, validate })` API. `resolve(request)` searches before generation and reports `created`, `reused`, or `revised` with a complete artifact. `read({ scope, id, revision })` retrieves the pinned files. The examples use the Unstorage disk driver and a per-artifact filesystem lock for callers sharing one local directory. Each benchmark starts with a new directory and prints its outputs.
 
@@ -71,6 +72,51 @@ DRYRAG_GENERATION_MODEL=your-model DRYRAG_GENERATION_BASE_URL=http://127.0.0.1:8
 ```
 
 For the OpenAI endpoint, use `OPENAI_API_KEY`. For another hosted endpoint, use `DRYRAG_GENERATION_API_KEY`. The model reads the [skill authoring instructions](examples/skills/create-repository-skill/SKILL.md) on each repository skill generation. To evaluate model-based selection as well, set `DRYRAG_EXAMPLE_JUDGE=openai` or `DRYRAG_EXAMPLE_JUDGE=jev` with the corresponding provider credentials. Hosted calls can incur charges. Invalid model output fails validation before publication. See the [implementation plan](docs/plans/2026-11-19-2255-feat-dryrag-plan.md) for distributed coordination and GitHub publication.
+
+## Find packages by capability
+
+Pass local Git checkouts or individual package directories in a monorepo. Each directory must contain a committed, named and versioned `package.json`. The example reads committed Git objects and does not run package scripts. A host can use its existing GitHub or workspace inventory to supply these paths.
+
+```sh
+npm run example:skill -- --store .cache/team-skills ../supply ../replaces
+npm run example:skill -- --store .cache/team-skills --search "plugin system"
+```
+
+The second command opens the stored library in a new process. The search returns ranked candidates and a pinned excerpt. With a judge configured, it can also select a match or ask for clarification. Try “Which package can register and run middleware plugins?” The default scope is `my-packages`. Use `--scope` to select another library namespace.
+
+Each artifact contains a `SKILL.md`, source references, and the commit used for generation. The offline author extracts usage examples. Set `DRYRAG_GENERATION_MODEL` to have a model describe capabilities and cite the source for each step. Only the bounded evidence for the selected package goes to the author. Orama searches the stored skill and reference text. The search judge receives short summaries and can inspect pinned excerpts. [Package authoring skill](examples/skills/document-package/SKILL.md)
+
+The package example uses the regular artifact API. In an installed project, add `simple-git`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
+
+```js
+import { openProjectSkills } from 'dryrag/examples/project-skills'
+
+const { library, packages, catalog } = await openProjectSkills({
+  repositories: ['../supply', '../replaces'], storeDir: './skills'
+})
+const request = { scope: 'team', kind: 'skill', catalog }
+try {
+  for (const key of packages) await library.resolve({ ...request, key })
+  const search = await library.search({ ...request, intent: 'register middleware plugins' })
+  for (const candidate of search.candidates) {
+    const [passage] = candidate.passages ?? []
+    if (passage) console.log(candidate.id, await library.read(candidate, passage))
+  }
+  // With a configured judge, resolve the selected package against its current checkout.
+  if (search.match) {
+    const { id, revision } = search.match
+    const selected = { id, revision, reason: search.evidence ?? search.reason }
+    const result = await library.resolve({ ...request, selected })
+    if (result.status === 'ready') console.log(result.artifact.files['SKILL.md'])
+  }
+} finally {
+  await library.close()
+}
+```
+
+`library.check({ scope, id })` reports freshness. A major or minor version change triggers a revision. A change to manifest API fields, the README, documentation, examples, or tracked public source inputs also triggers a revision, even at the same version. A patch number alone reuses the skill. The source comparison is conservative and can refresh a skill after an internal implementation edit. A fresh agent can search without a checkout. To check or refresh a selected package, supply its checkout.
+
+The skill records its original `createdAt`, the current revision's `generatedAt`, source version and commit. Up to twelve text references of at most 64 KiB each are retained, with the README and entry points first. The fingerprint covers all recognized inputs, including omitted files. `source.paths` and `source.omittedFiles` show coverage. Each package name must identify one source in the scope. For packages without repository metadata, keep the same checkout path across refreshes.
 
 ## Use the artifact library
 
@@ -225,7 +271,7 @@ const files = { [file]: line }
 const passages = [{ label: 'verifyDeliveryMac', file, span: [0, line.length] }]
 ```
 
-Include `files` and `passages` in the generator result or CAS draft. The validator checks each label against its file and UTF-16 offsets. Orama indexes the labels alongside the artifact description. A symbol lookup returns the parent revision and up to two passage references. The shortlist still fits the configured token budget. Request the text with `library.read(candidate, passage)` or send the ID, revision, file and span to the MCP `inspect` tool. The optional intent judge can also inspect a named passage before it selects an artifact. A read that exceeds the remaining evidence budget returns uncertainty. After a revision replaces a command, a fresh search finds the replacement and a pinned read still opens the old instructions.
+Include `files` and `passages` in the generator result or CAS draft. The validator checks each label against its file and UTF-16 offsets. Orama indexes the labels alongside the artifact description. Set `retrievalOptions: { indexPassageText: true }` to also search the text inside each published span. The built-in library reads the pinned files and caches the spans by revision. Text outside declared spans stays out of the index. A symbol lookup returns the parent revision and up to two passage references. The shortlist still fits the configured token budget. Request the text with `library.read(candidate, passage)` or send the ID, revision, file and span to the MCP `inspect` tool. The optional intent judge can also inspect a named passage before it selects an artifact. A read that exceeds the remaining evidence budget returns uncertainty. After a revision replaces a command, a fresh search finds the replacement and a pinned read still opens the old instructions.
 
 ## Let a judge select
 
