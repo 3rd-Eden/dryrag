@@ -22,6 +22,7 @@ const candidatePool = z.object({
   'Invalid candidate coverage')
 
 export function createDryrag(options) {
+  if (options.plugins !== undefined) return import('./plugins.js').then(({ openPluginLibrary }) => openPluginLibrary(options))
   if (options.storage) return createArtifactLibrary({ createIndex: createRetrieval, ...options }, createSearch)
   return createSearch(options)
 }
@@ -132,8 +133,8 @@ function createSearch({
             if (refined.eligibleCount !== pool.eligibleCount) throw new Error('Retrieval snapshot changed during selection')
             return shortlist(refined.candidates, intent, limit)
           },
-          async inspect({ id, file, span }) {
-            if (!readExcerpt || !offered.has(id)) throw new Error('Excerpt unavailable')
+          inspect: readExcerpt && (async ({ id, file, span }) => {
+            if (!offered.has(id)) throw new Error('Excerpt unavailable')
             if (inspections++ >= 2) {
               exhausted = true
               return null
@@ -150,7 +151,7 @@ function createSearch({
             }
             used += countTokens(JSON.stringify(excerpt))
             return excerpt
-          }
+          })
         }
         let decision = selection.parse(await judge(context))
         // A rejected shortlist can miss a suitable artifact. An authoritative

@@ -64,3 +64,7 @@ export function createEtcdStore(client, { namespace = 'dryrag', ttl = 30, waitMs
 
   return { storage, withClaim }
 }
+
+export async function etcdPlugin(host, { client, ...options }) {
+  Object.assign(host.dryragOptions, createEtcdStore(client, options))
+}

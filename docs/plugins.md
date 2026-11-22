@@ -1,6 +1,49 @@
 # Bring your own integrations
 
-DRYRAG accepts an Unstorage instance, an optional coordinator and ordinary functions for search, generation and validation. The host imports its selected ESM modules and owns their lifetime.
+DRYRAG accepts native Avvio plugins. Avvio loads them in registration order, waits for startup and runs shutdown hooks in reverse order. DRYRAG binds their storage, coordination, retrieval and generation settings to one artifact library. Applications can also pass these settings directly to the synchronous `createDryrag(options)` API. [Avvio API](https://github.com/fastify/avvio#api)
+
+## Write and load a plugin
+
+A plugin is an Avvio function. The example below could be the default export of an independent npm package. It supplies a configured Unstorage instance to the library and registers cleanup for the resource it opens.
+
+```js
+import { createStorage } from 'unstorage'
+import fsDriver from 'unstorage/drivers/fs-lite'
+
+export default async function companyStorage(host, { directory }) {
+  const storage = createStorage({ driver: fsDriver({ base: directory, atomic: true }) })
+  host.onClose(() => storage.dispose())
+  host.dryragOptions.storage = storage
+}
+```
+
+Register providers first. The library binds their settings after they load. To attach an interface such as MCP in the same group, register `dryragPlugin` at the point where the interface needs the library.
+
+```js
+import companyStorage from 'company-storage'
+import { createDryrag } from 'dryrag'
+import { dryragPlugin } from 'dryrag/plugins'
+import { mcpPlugin } from 'dryrag/mcp'
+
+const host = await createDryrag({ plugins: async app => {
+  app.use(companyStorage, { directory: './artifacts' })
+  app.use(dryragPlugin)
+  app.use(mcpPlugin, { scope: 'travel', instructions: 'Search for an existing skill first.' })
+} })
+try {
+  const result = await host.search({ scope: 'travel', key: 'check-in' })
+  console.log(result.action)
+  // Use host.mcp.connect(transport) with the host's MCP transport.
+} finally {
+  await host.close()
+}
+```
+
+Use `plugins: [pluginA, pluginB]` for plugins with default settings. Existing Avvio applications can set `app.dryragOptions = artifactOptions(settings)` with `artifactOptions` from `dryrag/plugins`, use the same plugins and read `app.library` after `app.ready()`. The package exports the native `avvio` function from `dryrag/plugins`. The settings bind storage and claim providers once. Competing providers fail startup because a claim must commit to the same authority that serves reads. Let the application close clients it supplies. Plugins register cleanup for resources they create. Await background publication before closing the host.
+
+The bundled plugins are `diskPlugin` (`{ directory }`), `etcdPlugin` (`{ client, namespace, ttl, waitMs }`), `gitPlugin` (publisher options), `oramaPlugin` (retrieval options), and `mcpPlugin` (server options). The three judge plugins are `intentPlugin`, `jevPlugin`, and `openaiPlugin`. Each takes `{ client, model, onUsage, budget }`. Import each plugin from the same ESM subpath as its factory in the table below. Install the optional dependencies for the integrations you choose.
+
+To migrate a plugin written for the prototype's `definePlugin({ provides })` API, export an Avvio function that assigns those library options to `host.dryragOptions`. Replace `await diskPlugin(directory)` with `host.use(diskPlugin, { directory })`. Await `createDryrag({ plugins })` before calling library methods. A loaded MCP interface is available as `host.mcp`.
 
 ## Use a storage driver
 

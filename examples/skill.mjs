@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import { createDryrag } from 'dryrag'
-import { openDiskStore } from 'dryrag/disk'
+import { diskPlugin } from 'dryrag/disk'
 
 const reference = 'references/testing.md'
 
@@ -91,9 +91,8 @@ function judgeTestingSkill({ request, candidates }) {
 }
 
 export async function openSkillAgent({ repoDir, storeDir, createSkill = createRepositorySkill, judge = judgeTestingSkill }) {
-  const store = await openDiskStore(storeDir)
-  const rag = createDryrag({
-    ...store, judge,
+  return createDryrag({
+    plugins: async host => { host.use(diskPlugin, { directory: storeDir }) }, judge,
     async generate(context) {
       const { files, testScript, source } = await readTestSources(repoDir)
       const bundle = await createSkill({ ...context, files, testScript })
@@ -118,7 +117,6 @@ export async function openSkillAgent({ repoDir, storeDir, createSkill = createRe
       }
     }
   })
-  return { ...rag, close: store.close }
 }
 
 // A small checkout assembled from this project's actual source. Only this controlled

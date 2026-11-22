@@ -19,9 +19,24 @@ The release command also checks every previously correct artifact ID and action 
 | `heldout` | Retrieval, selection, ambiguity and misses on the 84 original requests |
 | `transfer` | 14 additional requests on the original catalog |
 | `clarification` | 20 requests frozen before the clarification change, including ambiguous requests that require a question |
-| `workflows` | 12 requests against a separate catalog of booking views, service skills and repository guides. Two selections require reading a command's pinned passage. |
+| `workflows` | 12 original requests and six follow-up requests against a separate catalog of booking views, service skills and repository guides. Three selections require reading a command's pinned passage. One names the operation without naming the command. |
 
 The workflow fixture contains synthetic records and labels. Its frozen SHA-256 is `fd4280e609506c1a3777bcbe5922230310be0589cc3be4a84313aa3215e3cc2a`. The workflow suite complements the two executable generation benchmarks. The release gate measures search outcomes. The benchmarks also execute generation, reuse and repair.
+
+## Local result on 22 November 2026
+
+On Node 26.13.1, the direct Qwen3.5-9B judge passed all 136 requests with live inference. The run used Q4_K_M model revision `3885219b6810b007914f3a7950a8d1b469d598a5`, llama.cpp b12553, temperature zero and thinking disabled.
+
+| Suite | Correct matches | Correct controls | Questions on ambiguous requests |
+| --- | ---: | ---: | ---: |
+| Original | 58/58 | 26/26 | 9/9 |
+| Transfer | 7/7 | 7/7 | 3/3 |
+| Clarification | 9/9 | 11/11 | 7/7 |
+| Workflows | 13/13 | 5/5 | 2/2 |
+
+The judge kept all 72 previously correct matches, verified all three required source reads and made 494 local model calls. Peak evidence per search was 1,564 tokens. One of the six follow-up requests initially returned a miss for the command that compares rendered booking pages with saved images. After the fix, the judge read the pinned command and selected `visual-tests`. The six cases now run with the original workflow fixture. [Follow-up cases](../evals/retrieval/workflow-followup-v1.json)
+
+These results cover the frozen synthetic queries. Hosted Jev and OpenAI accuracy and independently labeled deployment queries still need separate runs.
 
 ## Add deployment evidence
 

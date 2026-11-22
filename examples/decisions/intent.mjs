@@ -60,6 +60,24 @@ export function intentJudge(client, model, onUsage, budget) {
       return supported ? { action: 'select', id: pointer.id, evidence: excerpt.slice(0, 300) } : { action: 'needs-context' }
     }
 
+    const clarify = { action: 'needs-context', question: 'Which capability or target do you need?' }
+    async function inspectReferences(ambiguous = false) {
+      let match
+      for (const pointer of reads.values()) {
+        const decision = await verifyPassage(pointer, true)
+        if (!decision) continue
+        if (decision.action !== 'select') return decision
+        if (match && match.id !== decision.id) return clarify
+        match = decision
+      }
+      if (ambiguous && match) {
+        for (const candidate of candidates) {
+          if (candidate.id !== match.id && (await verifySummary(candidate)).action !== 'missing') return clarify
+        }
+      }
+      return match ?? (ambiguous ? clarify : { action: 'missing' })
+    }
+
     // A single reference to the requested symbol can establish the answer even
     // when other artifacts share its topic. Always read the pinned source.
     const named = [...reads].filter(([, pointer]) => intent?.includes(pointer.label))
@@ -116,6 +134,11 @@ export function intentJudge(client, model, onUsage, budget) {
         pick = 'use/' + item.id
       }
     }
+    if ((pick === 'none' || pick === 'clarify') && reads.size) {
+      confirmed = await inspectReferences(pick === 'clarify')
+      if (confirmed.action === 'needs-context') return confirmed
+      if (confirmed.action === 'select') pick = 'use/' + confirmed.id
+    }
     if (pick === 'none') {
       // A short lexical shortlist may lack the terminology in the user's
       // question. Inspect new hits for the stated outcome in the same scope.
@@ -129,7 +152,7 @@ export function intentJudge(client, model, onUsage, budget) {
       return { action: 'missing' }
     }
     if (pick === null) return { action: 'needs-context' }
-    if (pick === 'clarify') return { action: 'needs-context', question: 'Which capability or target do you need?' }
+    if (pick === 'clarify') return clarify
     async function verifySummary(item, targetCheck = false) {
       const target = inspectTarget ? inspectTarget(item.id) : item
       if (!target) return { action: 'needs-context' }
@@ -154,6 +177,10 @@ export function intentJudge(client, model, onUsage, budget) {
         }
       }
       if (decision.action === 'missing') {
+        decision = await inspectReferences()
+        if (decision.action === 'select') selected = candidates.find(item => item.id === decision.id)
+      }
+      if (decision.action === 'missing') {
         const review = await ask(
           'Does the user ask for an overview of available capabilities, without naming the particular operation or information they want? Return browsing true only for an open inventory question about what a system supports. Asking which tool performs a specified action counts as browsing false.',
           { intent }, { browsing: { type: 'boolean' } })
@@ -175,4 +202,8 @@ export function intentJudge(client, model, onUsage, budget) {
     }
     return decision
   }
+}
+
+export async function intentPlugin(host, { client, model, onUsage, budget }) {
+  host.dryragOptions.judge = intentJudge(client, model, onUsage, budget)
 }

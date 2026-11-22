@@ -16,3 +16,7 @@ export function jevJudge(client, model, onUsage, budget) {
     return result(response.answers?.artifact)
   }
 }
+
+export async function jevPlugin(host, { client, model, onUsage, budget }) {
+  host.dryragOptions.judge = jevJudge(client, model, onUsage, budget)
+}

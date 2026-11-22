@@ -16,6 +16,8 @@ DRYRAG owns retrieval quality for the reference configuration, artifact identity
 
 Use existing storage drivers, Git and GitHub clients, search engines, model SDKs, and MCP tooling. Leave process execution, logging, configuration, token counting, locking, and consensus to the runtime, host, or dependencies. Ship the package, integration examples, and behavioral tests. Users can call the MCP tools from an existing CLI. [Unstorage drivers](https://unstorage.unjs.io/drivers/fs) · [MCPorter](https://github.com/openclaw/mcporter)
 
+Keep plugin support in the public package. Avvio loads a host's plugins and owns their startup and shutdown order. DRYRAG binds the selected providers to the artifact library. Unstorage continues to supply storage drivers. [Plugin guide](../plugins.md)
+
 ---
 
 ## Search and model context
@@ -173,3 +175,9 @@ The first integration design added a DRYRAG plugin descriptor, registry and life
 Both end-to-end examples passed with local model selection and generation. Across five requests, the json-render example generated three times, and the skill example generated twice. An installed consumer also exercised a driver from a separate package. In an additional SQLite check, a second Node process searched for and read a skill published by the first.
 
 The direct Qwen3.5-9B profile passed the four frozen suites when the release scorer replayed recorded responses to identical model requests. The scorer found all 83 expected artifacts, answered all 47 controls correctly, asked questions on all 20 ambiguous requests and verified both required source reads. It retained all 72 correct selections in the earlier clarification baseline. Peak cumulative evidence was 1,564 tokens. The scorer received the labels separately from the judge. These fixtures include synthetic queries used during development. Hosted model accuracy and accuracy on independently labeled deployment traffic still need separate measurements. [Release gate](../release.md)
+
+## Plugin and search verification on 22 November 2026
+
+The package again accepts `createDryrag({ plugins })`. Avvio loads bundled and third-party plugins, orders startup, and runs shutdown hooks. DRYRAG binds one artifact library after its providers load and rejects conflicting storage and claim providers. Both generation benchmarks use the bundled disk plugin. A separate consumer package supplies an Unstorage driver through a native Avvio plugin. A packed consumer also opens the bundled MCP interface and reads the revision it published. [Plugin guide](../plugins.md)
+
+The direct local judge passed the release evaluation with live inference on 136 queries. The six new cases include a source lookup that failed when the caller described the operation without naming its command. The judge now inspects the pinned passages and asks for clarification when competing artifacts still support the request. The UI benchmark used three model generations across five visits. The repository skill benchmark used two across five visits. [Results and remaining verification](../release.md#local-result-on-22-november-2026)

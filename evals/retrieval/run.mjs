@@ -18,6 +18,8 @@ const corpusPath = deployment || new URL(suite === 'workflows' ? 'workflows-v1.j
 const input = JSON.parse(await readFile(corpusPath, 'utf8'))
 if (suite === 'transfer' || suite === 'clarification') {
   input.cases = JSON.parse(await readFile(new URL(suite + '-v1.json', root), 'utf8'))
+} else if (suite === 'workflows') {
+  input.cases.push(...JSON.parse(await readFile(new URL('workflow-followup-v1.json', root), 'utf8')))
 }
 const fixture = z.object({
   artifacts: z.array(artifactSummary.extend({ files: z.record(z.string(), z.string()).optional() })),

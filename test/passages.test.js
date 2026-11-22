@@ -15,6 +15,74 @@ function makeDraft(entries) {
     })) }
 }
 
+test('a request for an operation can distinguish skills without naming a command', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const storage = createStorage()
+  const source = 'npm run frames:check compares the rendered views against the saved images.'
+  let choice = 'clarify'
+  const rag = createDryrag({
+    storage, withClaim: (_ref, run) => run(), validate() {},
+    judge: intentJudge({ chat: { completions: { async create({ messages }) {
+      const args = JSON.parse(messages[1].content)
+      const answer = args.available ? { decision: choice } : args.documentation ?
+        { documentedCapability: source, supported: args.documentation === source } :
+        { needsGoal: false, statedOutcome: 'Compare rendered views with saved images', question: '' }
+      return { choices: [{ message: { content: JSON.stringify(answer) } }] }
+    } } } }, 'fixture')
+  })
+  await rag.cas({ scope, id: 'visuals', expected: null, artifact: {
+    kind: 'skill', catalog: 'web', description: 'Test the rendered views', files: { [file]: source },
+    passages: [{ file, label: 'npm run frames:check', span: [0, source.length] }]
+  } })
+  const found = await rag.search({ scope, intent: 'Which operation compares rendered views with saved images?' })
+  assert.equal(found.action, 'reuse')
+  assert.equal(found.evidence, source)
+  await rag.cas({ scope, id: 'screens', expected: null, artifact: {
+    kind: 'skill', catalog: 'mobile', description: 'Test rendered views in another project', files: { [file]: source },
+    passages: [{ file, label: 'frames:check', span: [0, source.length] }]
+  } })
+  for (choice of ['none', 'clarify']) {
+    const ambiguous = await rag.search({ scope, intent: 'Which operation compares rendered views with saved images?' })
+    assert.equal(ambiguous.action, 'needs-context')
+    assert.ok(ambiguous.question)
+  }
+})
+
+test('a summary-only retriever can offer a reference without an excerpt reader', async () => {
+  const rag = createDryrag({
+    retrieval: { retrieve: () => ({ eligibleCount: 1, candidates: [{
+      id: 'guide', scope, kind: 'skill', revision: 'r1', description: 'Test the rendered views',
+      passages: [{ file, label: 'check', span: [0, 5] }]
+    }] }) },
+    judge({ candidates, inspect }) {
+      assert.equal(candidates[0].passages.length, 1)
+      assert.equal(inspect, undefined)
+      return { action: 'needs-context' }
+    }
+  })
+  assert.equal((await rag.search({ scope, intent: 'Which command checks a view?' })).action, 'needs-context')
+})
+
+test('an unrelated excerpt does not rule out a competing guide whose summary supports the request', async () => {
+  const { intentJudge } = await import('dryrag/decisions/intent')
+  const intent = 'Compare the rendered pages with reference images.'
+  const candidates = ['first', 'second'].map((id, index) => ({
+    id, kind: 'skill', description: index === 0 ? 'Project testing guide' : intent,
+    passages: [{ file, label: id, span: [0, 5] }]
+  }))
+  const judge = intentJudge({ chat: { completions: { async create({ messages }) {
+    const data = JSON.parse(messages[1].content)
+    const answer = data.available ? { decision: 'clarify' } : data.documentation ?
+      { documentedCapability: data.documentation, supported: data.documentation === intent } :
+      { needsGoal: false, statedOutcome: intent, question: '' }
+    return { choices: [{ message: { content: JSON.stringify(answer) } }] }
+  } } } }, 'fixture')
+  const result = await judge({ request: { scope, intent }, candidates, omitted: 0,
+    inspect: ({ id }) => id === 'first' ? intent : 'Run the formatting check.' })
+  assert.equal(result.action, 'needs-context')
+  assert.ok(result.question)
+})
+
 test('find and inspect a symbol present only inside a pinned skill reference', async () => {
   const storage = createStorage()
   const library = createDryrag({ storage, withClaim: (_identity, run) => run(), validate() {} })

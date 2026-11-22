@@ -85,3 +85,10 @@ export function createDryragMcpServer({ library, scope, instructions = instructi
   tool('resume', 'Retry publication of the accepted revision.', pin, request => library.resume(request))
   return server
 }
+
+export async function mcpPlugin(host, options) {
+  if (!host.library) throw new Error('Load the artifact library before the MCP interface')
+  const server = createDryragMcpServer({ ...options, library: host.library })
+  host.onClose(() => server.close())
+  host.mcp = server
+}

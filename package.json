@@ -27,6 +27,7 @@
   },
   "exports": {
     ".": "./src/dryrag.js",
+    "./plugins": "./src/plugins.js",
     "./orama": "./src/orama.js",
     "./decisions/openai": "./examples/decisions/openai.mjs",
     "./decisions/jev": "./examples/decisions/jev.mjs",
@@ -55,6 +56,7 @@
   ],
   "dependencies": {
     "@orama/orama": "^3.1.18",
+    "avvio": "^9.3.1",
     "gpt-tokenizer": "^4.1.2",
     "zod": "^4.6.7",
     "p-retry": "^9.0.0"

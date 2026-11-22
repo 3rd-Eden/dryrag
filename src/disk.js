@@ -28,3 +28,9 @@ export async function openDiskStore(directory) {
     close: () => storage.dispose()
   }
 }
+
+export async function diskPlugin(host, { directory }) {
+  const store = await openDiskStore(directory)
+  host.onClose(store.close)
+  Object.assign(host.dryragOptions, { storage: store.storage, withClaim: store.withClaim })
+}

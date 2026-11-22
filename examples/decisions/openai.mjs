@@ -22,3 +22,7 @@ export function openaiJudge(client, model = 'gpt-6-luna', onUsage, budget) {
     return result(answer)
   }
 }
+
+export async function openaiPlugin(host, { client, model, onUsage, budget }) {
+  host.dryragOptions.judge = openaiJudge(client, model, onUsage, budget)
+}

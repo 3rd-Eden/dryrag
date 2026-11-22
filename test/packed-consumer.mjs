@@ -5,24 +5,25 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { locks } from 'node:worker_threads'
 import { createDryrag } from 'dryrag'
-import { openDiskStore } from 'dryrag/disk'
+import { diskPlugin, openDiskStore } from 'dryrag/disk'
+import { oramaPlugin } from 'dryrag/orama'
+import { dryragPlugin } from 'dryrag/plugins'
+import { mcpPlugin } from 'dryrag/mcp'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createLiveSkill } from 'dryrag/examples/live'
-import { createStorage } from 'unstorage'
-import companyDriver from 'dryrag-consumer-memory'
+import { companyStorage } from 'dryrag-consumer-memory'
 
 const draft = { kind: 'skill', description: 'Find a delivery', files: { 'SKILL.md': 'Follow the parcel.' } }
 
 test('a separately installed storage plugin supports the artifact lifecycle', async t => {
-  const storage = createStorage()
-  storage.mount('dryrag', companyDriver())
-  const library = createDryrag({
-    storage,
+  const library = await createDryrag({
+    plugins: [companyStorage, oramaPlugin],
     withClaim: (_id, work) => locks.request('dryrag-consumer', () => work()),
     judge: ({ candidates }) => ({ action: 'select', id: candidates[0].id }),
     validate() {},
     assess: () => ({ state: 'fresh' })
   })
-  t.after(() => storage.dispose())
+  t.after(() => library.close())
   const ref = { scope: 'warehouse', id: 'track' }
   const { artifact } = await library.cas({ ...ref, expected: null, artifact: draft })
   const found = await library.search({ scope: ref.scope, intent: 'Find a delivery' })
@@ -31,19 +32,29 @@ test('a separately installed storage plugin supports the artifact lifecycle', as
   assert.equal(reused.action, 'reused')
   assert.equal(reused.artifact.revision, artifact.revision)
   assert.equal((await library.cas({ ...ref, expected: null, artifact: draft })).status, 'conflict')
-  assert.ok((await storage.getKeys('dryrag:heads')).length)
+  assert.ok((await library.dryragOptions.storage.getKeys('dryrag:heads')).length)
 })
 
 test('a shipped disk plugin reopens a published artifact in the installed package', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dryrag-plugin-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const ref = { scope: 'warehouse', id: 'track' }
-  const first = await openDiskStore(directory)
-  const writer = createDryrag({ ...first, validate() {} })
+  const writer = await createDryrag({ validate() {}, plugins: async host => {
+    host.use(diskPlugin, { directory })
+    host.use(dryragPlugin)
+    host.use(mcpPlugin, { scope: ref.scope })
+  } })
   try {
     await writer.cas({ ...ref, expected: null, artifact: draft })
+    const client = new Client({ name: 'consumer', version: '1' })
+    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair()
+    try {
+      await Promise.all([writer.mcp.connect(serverSide), client.connect(clientSide)])
+      const found = await client.callTool({ name: 'search', arguments: { key: ref.id } })
+      assert.equal(JSON.parse(found.content[0].text).match.id, ref.id)
+    } finally { await client.close() }
   } finally {
-    await first.close()
+    await writer.close()
   }
   const second = await openDiskStore(directory)
   const reader = createDryrag(second)

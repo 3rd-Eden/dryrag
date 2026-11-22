@@ -10,7 +10,7 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { z } from 'zod'
 import { createDryrag } from 'dryrag'
-import { openDiskStore } from 'dryrag/disk'
+import { diskPlugin } from 'dryrag/disk'
 
 const catalog = defineCatalog(schema, {
   components: {
@@ -149,34 +149,33 @@ export async function runUiBenchmark({ directory, generateSpec = generateBooking
   directory ??= await mkdtemp(join(tmpdir(), 'dryrag-ui-'))
   const steps = []
   for (const [visit, definition, intent, booking] of visits) {
-    const store = await openDiskStore(directory)
     let generationCalls = 0
+    const rag = await createDryrag({
+      plugins: async host => { host.use(diskPlugin, { directory }) }, judge, validate,
+      assess({ artifact, request }) {
+        const missing = missingFields(readSpec(artifact), request.fields)
+        return missing.length ? { state: 'repair', reason: `Missing visible fields: ${missing.join(', ')}` } : { state: 'fresh' }
+      },
+      async generate({ request, previous, reason }) {
+        generationCalls++
+        const priorSpec = previous && readSpec(previous)
+        const system = [
+          'Return one JSON object containing root and elements. The root is a View.',
+          'Each requested field is a direct Detail child with children: [] and value: {"$state":"/booking/FIELD_NAME"}.',
+          'Copy requested labels verbatim. Preserve existing details when repairing a spec.',
+          'Available components: ' + JSON.stringify(catalogDescription),
+          'Example for an unrelated room view with one floor field:',
+          '{"root":"view","elements":{"view":{"type":"View","props":{"title":"Room details"},"children":["floor"]},"floor":{"type":"Detail","props":{"label":"Floor","value":{"$state":"/booking/floor"}},"children":[]}}}',
+          'Return the spec for the requested title and fields now. Omit floor and all runtime values.'
+        ].join('\n')
+        const paths = Object.keys(request.fields).map(name => '/booking/' + name)
+        const prompt = JSON.stringify({ intent, title: request.title, fields: request.fields, reason, previous: priorSpec }) +
+          '\nAvailable state paths (copy verbatim): ' + paths.join(', ')
+        const spec = await generateSpec({ system, prompt, schema: outputSchema(request.fields), request, previous: priorSpec, reason })
+        return { description: request.description, files: { 'ui.json': JSON.stringify(spec, null, 2) } }
+      }
+    })
     try {
-      const rag = createDryrag({
-        ...store, judge, validate,
-        assess({ artifact, request }) {
-          const missing = missingFields(readSpec(artifact), request.fields)
-          return missing.length ? { state: 'repair', reason: `Missing visible fields: ${missing.join(', ')}` } : { state: 'fresh' }
-        },
-        async generate({ request, previous, reason }) {
-          generationCalls++
-          const priorSpec = previous && readSpec(previous)
-          const system = [
-            'Return one JSON object containing root and elements. The root is a View.',
-            'Each requested field is a direct Detail child with children: [] and value: {"$state":"/booking/FIELD_NAME"}.',
-            'Copy requested labels verbatim. Preserve existing details when repairing a spec.',
-            'Available components: ' + JSON.stringify(catalogDescription),
-            'Example for an unrelated room view with one floor field:',
-            '{"root":"view","elements":{"view":{"type":"View","props":{"title":"Room details"},"children":["floor"]},"floor":{"type":"Detail","props":{"label":"Floor","value":{"$state":"/booking/floor"}},"children":[]}}}',
-            'Return the spec for the requested title and fields now. Omit floor and all runtime values.'
-          ].join('\n')
-          const paths = Object.keys(request.fields).map(name => '/booking/' + name)
-          const prompt = JSON.stringify({ intent, title: request.title, fields: request.fields, reason, previous: priorSpec }) +
-            '\nAvailable state paths (copy verbatim): ' + paths.join(', ')
-          const spec = await generateSpec({ system, prompt, schema: outputSchema(request.fields), request, previous: priorSpec, reason })
-          return { description: request.description, files: { 'ui.json': JSON.stringify(spec, null, 2) } }
-        }
-      })
       const result = await resolveArtifact(rag, { scope: 'bookings', kind: 'ui', catalog: 'booking-view-v1',
         intent, createId: visit, ...definition })
       assert.equal(result.status, 'ready', JSON.stringify(result))
@@ -187,7 +186,7 @@ export async function runUiBenchmark({ directory, generateSpec = generateBooking
       await writeFile(htmlPath, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${definition.title}</title><style>${pageStyle}</style></head><body>${html}</body></html>\n`)
       steps.push({ visit, action: result.action, id: artifact.id, revision: artifact.revision, generationCalls, htmlPath })
     } finally {
-      await store.close()
+      await rag.close()
     }
   }
   assert.deepEqual(steps.map(s => s.action), ['created', 'reused', 'created', 'revised', 'reused'])

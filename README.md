@@ -2,6 +2,31 @@
 
 Find, reuse, and revise artifacts across agent runs. The repository includes two executable benchmarks for the artifact lifecycle. The separate retrieval gate measures whether a general-purpose judge selects the right artifact.
 
+## Load plugins
+
+Pass native Avvio plugins to `createDryrag` and await startup. Use `host.use(plugin, options)` for a plugin that needs configuration. A host can mix bundled integrations and plugins from npm.
+
+```js
+import { createDryrag } from 'dryrag'
+import { diskPlugin } from 'dryrag/disk'
+import { oramaPlugin } from 'dryrag/orama'
+
+const library = await createDryrag({
+  plugins: async host => {
+    host.use(diskPlugin, { directory: './artifacts' })
+    host.use(oramaPlugin)
+  }
+})
+try {
+  const result = await library.search({ scope: 'travel', key: 'flight-details' })
+  console.log(result.action)
+} finally {
+  await library.close()
+}
+```
+
+The plugin guide covers third-party storage, model judges, MCP and resource ownership. [Plugin guide](docs/plugins.md)
+
 ## Bring your own storage
 
 Use the storage driver's standard Unstorage API. A vendor package or your application can supply the driver. Pass your existing coordinator when the library must write.

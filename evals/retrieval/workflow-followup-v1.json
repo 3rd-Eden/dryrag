@@ -1,0 +1,45 @@
+[
+  {
+    "scope": "checkout",
+    "kind": "ui",
+    "intent": "Which screen shows a traveller their flight number, gate and delay from an existing booking feed?",
+    "expected": "departure-details",
+    "action": "reuse"
+  },
+  {
+    "scope": "checkout",
+    "kind": "skill",
+    "intent": "Which integration can our backend subscribe to for notifications when an outbound gate changes?",
+    "expected": "flight-updates",
+    "action": "reuse"
+  },
+  {
+    "scope": "checkout",
+    "kind": "skill",
+    "intent": "The dinner is now for five instead of two. Find the service call that updates that reservation.",
+    "expected": "dining-amendment",
+    "action": "reuse"
+  },
+  {
+    "scope": "checkout",
+    "kind": "skill",
+    "intent": "What command compares rendered booking pages with their saved reference images?",
+    "expected": "visual-tests",
+    "action": "reuse",
+    "requiresPassage": "npm run visuals:verify"
+  },
+  {
+    "scope": "checkout",
+    "kind": "skill",
+    "intent": "Can you take care of the booking for me?",
+    "expected": null,
+    "action": "needs-context"
+  },
+  {
+    "scope": "checkout",
+    "kind": "ui",
+    "intent": "Show me the restaurant opening hours for next Sunday.",
+    "expected": null,
+    "action": "missing"
+  }
+]

@@ -83,11 +83,17 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
         if (item.passages?.length) {
           const matches = await search(passageIndex, { term: intent, properties: ['label'],
             where: { parent: { eq: hit.id } }, limit: 2 })
-          item.passages = matches.hits.map(match => item.passages[match.document.position])
+          // A paraphrase can match the parent without sharing words with a command name.
+          item.passages = matches.hits.length ? matches.hits.map(match => item.passages[match.document.position]) :
+            item.passages.slice(0, 2)
         }
         return item
       }))
       return { candidates, eligibleCount }
     }
   }
+}
+
+export async function oramaPlugin(host, retrievalOptions) {
+  Object.assign(host.dryragOptions, { createIndex: createRetrieval, retrievalOptions })
 }

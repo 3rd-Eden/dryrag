@@ -188,3 +188,7 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', o
   }
   return { publish, reconcile, read, list, ...(octokit?.rest?.pulls?.get && { checkProposal }) }
 }
+
+export async function gitPlugin(host, options) {
+  host.dryragOptions.publisher = createGitPublisher(options)
+}
