@@ -77,7 +77,8 @@
     "simple-git": "^4.1.0",
     "unstorage": "^2.0.0-beta.0",
     "yaml": "^2.9.1",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "micromatch": "^4.0.8"
   },
   "peerDependencies": {
     "@typesafe-ai/sdk": "^0.7.0",
@@ -93,7 +94,8 @@
     "yaml": "^2.9.1",
     "openai": "^7.61.0",
     "@huggingface/transformers": "^3.8.1",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "micromatch": "^4.0.8"
   },
   "peerDependenciesMeta": {
     "@typesafe-ai/sdk": {
@@ -136,6 +138,9 @@
       "optional": true
     },
     "semver": {
+      "optional": true
+    },
+    "micromatch": {
       "optional": true
     }
   }

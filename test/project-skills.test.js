@@ -98,3 +98,58 @@ test('agents find a package by its stored reference and refresh the selected che
     assert.equal(await invalid.read({ scope: 'reject', id: key }), null)
   } finally { await invalid.close() }
 })
+
+test('a workspace root yields package skills and groups public subpaths under their source module', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dryrag-workspace-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const git = simpleGit(root)
+  await git.init()
+  const manifest = { name: 'suite', version: '2.0.1', exports: {
+    '.': './index.js', './events': { import: './modules/transport/index.js' },
+    './events/client': './modules/transport/client.js'
+  } }
+  const files = {
+    'package.json': JSON.stringify(manifest),
+    'pnpm-workspace.yaml': "packages: ['.', 'modules/*', '!modules/fixture']",
+    'index.js': 'export const suite = true',
+    'modules/transport/README.md': '# Events\n\nRoute events.',
+    'modules/transport/index.js': 'export const route = true',
+    'modules/transport/client.js': '// Deduplicate the envelope.\nexport function postEnvelope() {}',
+    'modules/layout/package.json': '{"name":"@suite/layout","version":"1.0.0"}',
+    'modules/layout/README.md': '# Layout\n\nRender documents.',
+    'modules/fixture/package.json': '{"name":"fixture","version":"1.0.0"}'
+  }
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(root, path, '..'), { recursive: true })
+    await writeFile(join(root, path), text)
+  }
+  await git.add(['.'])
+  await git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Add workspace'])
+  const storeDir = join(root, 'store')
+  const request = { scope: 'workspace', kind: 'skill', catalog: 'repository-packages' }
+  const { library, packages } = await openProjectSkills({ storeDir, repositories: [root] })
+  try {
+    assert.deepEqual(packages.sort(), ['@suite/layout', 'suite', 'suite/events'])
+    for (const key of packages) assert.equal((await library.resolve({ ...request, key })).action, 'created')
+    const [symbol] = (await library.search({ ...request, intent: 'postEnvelope' })).candidates
+    assert.equal(symbol.id, 'suite/events')
+    assert.match(await library.read(symbol, symbol.passages[0]), /function postEnvelope/)
+    const artifact = await library.read(symbol)
+    assert.equal(artifact.source.directory, 'modules/transport')
+    assert.equal(artifact.source.owner, 'suite')
+    assert.match(artifact.files['SKILL.md'], /suite\/events\/client/)
+    const parent = await library.read({ scope: request.scope, id: 'suite' })
+    assert.ok(parent.source.paths.every(path => !path.startsWith('modules/transport/')))
+    await writeFile(join(root, 'modules/layout/README.md'), '# Updated layout')
+    await git.add(['modules/layout/README.md'])
+    await git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Change layout'])
+    assert.equal((await library.check({ scope: request.scope, id: '@suite/layout' })).state, 'stale')
+    assert.equal((await library.check({ scope: request.scope, id: 'suite/events' })).state, 'fresh')
+  } finally { await library.close() }
+  const { library: reader } = await openProjectSkills({ storeDir })
+  try {
+    for (const intent of ['suite/events', 'suite/events/client']) {
+      assert.equal((await reader.search({ ...request, intent })).candidates[0].id, 'suite/events')
+    }
+  } finally { await reader.close() }
+})

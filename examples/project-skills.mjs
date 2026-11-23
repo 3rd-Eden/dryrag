@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
-import { matchesGlob } from 'node:path'
+import { join, matchesGlob } from 'node:path'
+import micromatch from 'micromatch'
 import { parse as parseVersion } from 'semver'
 import { simpleGit } from 'simple-git'
 import { z } from 'zod'
@@ -19,20 +20,67 @@ function entryPaths(value) {
   return value && typeof value === 'object' ? Object.values(value).flatMap(entryPaths) : []
 }
 
-// The commit pins all evidence to one tree, including a package inside a monorepo.
-// A package release line and the content of its public sources govern skill reuse.
-async function inspectPackage(directory) {
-  const git = simpleGit(directory)
-  const commit = (await git.revparse(['HEAD'])).trim()
-  const prefix = (await git.revparse(['--show-prefix'])).trimEnd().replace(/\/$/, '')
-  const tree = prefix ? commit + ':' + prefix : commit
-  const manifest = JSON.parse(await git.show([commit + ':' + (prefix ? prefix + '/' : '') + 'package.json']))
+// Artifact identities come from a committed package name or a public import path.
+// A workspace glob alone does not establish that a directory is a package.
+async function packageInventory(directory, git, commit) {
+  const prefix = (await git.revparse(['--show-prefix'])).trimEnd()
+  const root = prefix ? commit + ':' + prefix.slice(0, -1) : commit
+  const tree = (await git.raw(['ls-tree', '--full-tree', '-rtz', root])).split('\0')
+  const dirs = tree.filter(row => row.startsWith('040000 tree ')).map(row => row.slice(row.indexOf('\t') + 1))
+  const files = new Set(tree.filter(row => /^100(?:644|755) blob /.test(row)).map(row => row.slice(row.indexOf('\t') + 1)))
+  const readManifest = async path => JSON.parse(await git.show([commit + ':' + prefix + path]))
+  const manifest = await readManifest('package.json')
+  const patterns = files.has('pnpm-workspace.yaml')
+    ? parseYaml(await git.show([commit + ':' + prefix + 'pnpm-workspace.yaml']))?.packages ?? ['**']
+    : manifest.workspaces?.packages ?? manifest.workspaces ?? []
+  const members = micromatch(dirs, patterns, { dot: true }).filter(path => !path.split('/').includes('node_modules'))
+  // A recursive pattern discovers manifests. A declared module directory can
+  // also own public imports when the root package supplies its manifest.
+  const moduleDirs = new Set(micromatch(members, patterns.filter(glob => !glob.includes('**') && !glob.startsWith('!'))))
+  const result = new Map()
+  function register(path, pkg, owner, imports = []) {
+    if (!pkg.name || result.has(pkg.name)) throw new Error('Missing or duplicate package name: ' + pkg.name)
+    result.set(pkg.name, { git, commit, prefix: prefix + path, manifest: pkg,
+      directory: join(directory, path), owner, imports, memberPath: path })
+  }
+  if (manifest.version || !patterns.length) register('', manifest)
+  for (const path of members) {
+    const exports = Object.entries(manifest.exports ?? {}).filter(([key, value]) => key.startsWith('./') &&
+      entryPaths(value).some(target => target.startsWith(path + '/')))
+    const imports = exports.map(([key]) => manifest.name + key.slice(1))
+    if (files.has(path + '/package.json')) {
+      register(path, await readManifest(path + '/package.json'), undefined, imports)
+      continue
+    }
+    if (!moduleDirs.has(path)) continue
+    // Group the root's named exports for this directory under its shortest public import.
+    const primary = exports.map(([key]) => key).filter(key => !key.includes('*')).sort((a, b) => a.length - b.length)[0]
+    if (!primary || !manifest.version) continue
+    const localTargets = exports.flatMap(([, value]) => entryPaths(value))
+      .filter(target => target.startsWith(path + '/')).map(target => target.slice(path.length + 1))
+    register(path, { name: manifest.name + primary.slice(1), version: manifest.version,
+      repository: manifest.repository, exports: Object.fromEntries(exports),
+      type: manifest.type }, { name: manifest.name, localTargets }, imports)
+  }
+  if (!result.size) throw new Error('No versioned packages or public workspace modules in ' + directory)
+  const paths = Array.from(result.values(), item => item.memberPath)
+  for (const item of result.values()) {
+    const prefix = item.memberPath && item.memberPath + '/'
+    item.excluded = paths.filter(path => path !== item.memberPath && path.startsWith(prefix)).map(path => path.slice(prefix.length))
+  }
+  return result
+}
+
+// A skill depends on its own committed sources and its owner's release line.
+async function inspectPackage({ git, commit, prefix, directory, manifest, excluded, owner, imports }) {
+  const path = prefix.replace(/\/$/, '')
+  const tree = path ? commit + ':' + path : commit
   const version = parseVersion(manifest.version)
   if (!version || !manifest.name) throw new Error('Expected a named, versioned package in ' + directory)
   const api = Object.fromEntries(['name', 'description', 'keywords', 'type', 'main', 'module', 'browser',
     'exports', 'imports', 'types', 'typings', 'typesVersions', 'bin', 'engines', 'peerDependencies']
     .filter(key => manifest[key] !== undefined).map(key => [key, manifest[key]]))
-  const targets = entryPaths([api.main, api.module, api.browser, api.exports, api.imports, api.types, api.typings, api.typesVersions, api.bin])
+  const targets = owner?.localTargets ?? entryPaths([api.main, api.module, api.browser, api.exports, api.imports, api.types, api.typings, api.typesVersions, api.bin])
   const listing = await git.raw(['ls-tree', '--full-tree', '-rlz', tree])
   const entries = listing.split('\0')
   const nestedPackages = entries.flatMap(entry => {
@@ -45,6 +93,7 @@ async function inspectPackage(directory) {
     if (!row) continue
     const [, , blob, size, path] = row
     if (/(^|\/)(?:\.|node_modules\/|vendor\/|coverage\/)/.test(path)) continue
+    if (path === 'package.json' || excluded.some(dir => path.startsWith(dir + '/'))) continue
     const readme = /^readme(?:\.md|\.markdown|\.rst|\.txt)?$/i.test(path)
     const docs = /^(?:docs?|examples?|usage)\//i.test(path) && /\.(?:md|mdx|txt|[cm]?[jt]sx?)$/i.test(path)
     const entrypoint = targets.some(pattern => matchesGlob(path, pattern))
@@ -57,10 +106,10 @@ async function inspectPackage(directory) {
     }
   }
   evidence.sort((a, b) => a.order - b.order || (a.path < b.path ? -1 : 1))
-  const fingerprint = createHash('sha256').update(JSON.stringify([authorFormat, api,
+  const fingerprint = createHash('sha256').update(JSON.stringify([authorFormat, api, ...(imports.length ? [imports] : []),
     evidence.map(({ path, blob }) => [path, blob])])).digest('hex')
   const repository = (typeof manifest.repository === 'string' ? manifest.repository : manifest.repository?.url) || directory
-  return { git, api, evidence, source: { package: manifest.name, version: manifest.version, commit, repository,
+  return { git, api, imports, evidence, source: { package: manifest.name, version: manifest.version, commit, repository, directory: path || '.', ...(owner && { owner: owner.name }),
     releaseLine: version.major + '.' + version.minor, fingerprint } }
 }
 
@@ -122,18 +171,12 @@ async function writePackageSkill(snapshot, previous, reason, generateJson) {
   const name = api.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, 64).replace(/-$/, '')
   if (!name) throw new Error('Package name cannot identify a skill')
   files['SKILL.md'] = ['---', 'name: ' + JSON.stringify(name), 'description: ' + JSON.stringify(description), '---',
-    '', '# Use ' + api.name, '', description, '', ...instructions, '', '## References', '',
+    '', '# Use ' + api.name, '', description, '', ...instructions, '',
+    ...(snapshot.imports.length ? ['## Public imports', '', ...snapshot.imports.map(name => '- `' + name + '`'), ''] : []),
+    '## References', '',
     ...Array.from(links, ([path, file]) => '- [' + path + '](' + file + ')'), ''].join('\n')
-  const passages = []
-  // Keep each inspection small and cover all retained text, including API and usage references.
-  for (const [file, content] of Object.entries(files)) {
-    for (const match of content.matchAll(/[\s\S]{1,650}(?:\n|[ \t]|$)|[\s\S]{1,650}/g)) {
-      const label = match[0].trim().split(/\r?\n/, 1)[0].slice(0, 64).trim()
-      if (label) passages.push({ file, label, span: [match.index, match.index + match[0].length] })
-    }
-  }
   const now = new Date().toISOString()
-  return { description, files, passages, source: { ...source, createdAt: previous?.source.createdAt ?? now,
+  return { description, files, ...(snapshot.imports.length && { entries: snapshot.imports }), searchableFiles: Object.keys(files), source: { ...source, createdAt: previous?.source.createdAt ?? now,
     generatedAt: now, paths: selected.map(row => row.path), omittedFiles: evidence.length - selected.length } }
 }
 
@@ -143,36 +186,51 @@ export async function openProjectSkills({ repositories = [], storeDir, generateJ
   const packages = new Map()
   for (const input of repositories) {
     const directory = await realpath(input)
-    const { name } = JSON.parse(await simpleGit(directory).show(['HEAD:./package.json']))
-    if (typeof name !== 'string' || !name.trim()) throw new Error('Expected a named package in ' + directory)
-    if (packages.has(name)) throw new Error('Duplicate package in this scope: ' + name)
-    packages.set(name, directory)
+    const git = simpleGit(directory)
+    let version, inventory
+    // Resolve the current commit for every check. Reuse its immutable workspace
+    // inventory across sibling packages and rebuild it when HEAD changes.
+    async function current() {
+      const commit = (await git.revparse(['HEAD'])).trim()
+      if (commit !== version) {
+        inventory = await packageInventory(directory, git, commit)
+        version = commit
+      }
+      return inventory
+    }
+    for (const name of (await current()).keys()) {
+      if (packages.has(name)) throw new Error('Duplicate package in this scope: ' + name)
+      packages.set(name, current)
+    }
   }
   const library = await createDryrag({
     ...options, plugins: options.plugins ?? (options.storage ? undefined : async host => { host.use(diskPlugin, { directory: storeDir }) }),
     judge, retrievalOptions: { ...options.retrievalOptions, indexPassageText: true },
     async assess({ artifact }) {
-      const directory = packages.get(artifact.id)
-      if (artifact.catalog !== catalog || !directory) return { state: 'unknown', reason: 'Supply the source checkout for this package' }
-      const { source } = await inspectPackage(directory)
+      const member = (await packages.get(artifact.id)?.())?.get(artifact.id)
+      if (artifact.catalog !== catalog || !member) return { state: 'unknown', reason: 'Supply the source checkout for this package' }
+      const { source } = await inspectPackage(member)
       if (artifact.source?.repository !== source.repository || source.package !== artifact.id) {
         return { state: 'unknown', reason: 'The package source does not match the recorded repository' }
       }
+      if (source.directory !== artifact.source.directory) return { state: 'stale', reason: 'Package source directory changed' }
       if (source.releaseLine !== artifact.source.releaseLine) return { state: 'stale', reason: 'Major or minor release changed' }
       if (source.fingerprint !== artifact.source.fingerprint) return { state: 'stale', reason: 'Package API, documentation or usage changed' }
       return { state: 'fresh' }
     },
     async generate({ request, previous, reason }) {
       const key = previous?.id ?? request.key
-      if (!packages.has(key) || (previous?.catalog ?? request.catalog) !== catalog) throw new Error('Select a registered package for generation')
-      return writePackageSkill(await inspectPackage(packages.get(key)), previous, reason, generateJson)
+      const member = (await packages.get(key)?.())?.get(key)
+      if (!member || (previous?.catalog ?? request.catalog) !== catalog) throw new Error('Select a registered package for generation')
+      return writePackageSkill(await inspectPackage(member), previous, reason, generateJson)
     },
     async validate({ artifact }) {
-      const directory = packages.get(artifact.id)
-      if (!directory || artifact.catalog !== catalog) throw new Error('Select a registered package for publication')
-      const { source } = await inspectPackage(directory)
+      const member = (await packages.get(artifact.id)?.())?.get(artifact.id)
+      if (!member || artifact.catalog !== catalog) throw new Error('Select a registered package for publication')
+      const { source } = await inspectPackage(member)
       if (artifact.id !== source.package || artifact.source?.fingerprint !== source.fingerprint ||
-          artifact.source.releaseLine !== source.releaseLine || artifact.source.repository !== source.repository) {
+          artifact.source.releaseLine !== source.releaseLine || artifact.source.repository !== source.repository ||
+          artifact.source.directory !== source.directory) {
         throw new Error('Package evidence changed during generation')
       }
       const skill = artifact.files['SKILL.md']

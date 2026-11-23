@@ -75,7 +75,7 @@ For the OpenAI endpoint, use `OPENAI_API_KEY`. For another hosted endpoint, use 
 
 ## Find packages by capability
 
-Pass local Git checkouts or individual package directories in a monorepo. Each directory must contain a committed, named and versioned `package.json`. The example reads committed Git objects and does not run package scripts. A host can use its existing GitHub or workspace inventory to supply these paths.
+Pass a local checkout, a workspace root, or an individual package directory. The example reads the committed package manifest and the workspace patterns in `pnpm-workspace.yaml` or `package.json`. A workspace root can omit its version. Each named, versioned package gets its own skill. The example reads committed Git objects without executing package scripts.
 
 ```sh
 npm run example:skill -- --store .cache/team-skills ../supply ../replaces
@@ -84,9 +84,16 @@ npm run example:skill -- --store .cache/team-skills --search "plugin system"
 
 The second command opens the stored library in a new process. The search returns ranked candidates and a pinned excerpt. With a judge configured, it can also select a match or ask for clarification. Try “Which package can register and run middleware plugins?” The default scope is `my-packages`. Use `--scope` to select another library namespace.
 
+For a workspace such as `mcp-layer`, passing the root discovers members such as `@mcp-layer/openapi`. Sumo also publishes modules through its root export map. For a directory matched by an explicit workspace pattern such as `packages/*`, the example groups its named public exports under the shortest concrete import, such as `sumo/messenger`. Related imports such as `sumo/messenger/reference/http` lead to that skill. A subpath skill uses its owner's version and its own directory's evidence. Internal folders without a package manifest or a named public export do not generate skills.
+
+```sh
+npm run example:skill -- --store .cache/team-skills ../mcp-layer ../sumo
+npm run example:skill -- --store .cache/team-skills --search "createHttpMessengerServer"
+```
+
 Each artifact contains a `SKILL.md`, source references, and the commit used for generation. The offline author extracts usage examples. Set `DRYRAG_GENERATION_MODEL` to have a model describe capabilities and cite the source for each step. Only the bounded evidence for the selected package goes to the author. Orama searches the stored skill and reference text. The search judge receives short summaries and can inspect pinned excerpts. [Package authoring skill](examples/skills/document-package/SKILL.md)
 
-The package example uses the regular artifact API. In an installed project, add `simple-git`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
+The package example uses the regular artifact API. In an installed project, add `simple-git`, `micromatch`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
 
 ```js
 import { openProjectSkills } from 'dryrag/examples/project-skills'
@@ -270,6 +277,18 @@ const line = 'Use verifyDeliveryMac to authenticate the event.'
 const files = { [file]: line }
 const passages = [{ label: 'verifyDeliveryMac', file, span: [0, line.length] }]
 ```
+
+To index a complete text file, include `searchableFiles` in the generator result or CAS draft and enable `retrievalOptions: { indexPassageText: true }` on the reader. DRYRAG records bounded passages for each named file at publication. Revisions recompute those offsets. Manual pointers can select narrower spans in other files.
+
+```js
+const artifact = {
+  kind: 'ui', description: 'Render a receipt',
+  files: { 'ui.json': specText, 'component.tsx': componentSource },
+  searchableFiles: ['ui.json', 'component.tsx']
+}
+```
+
+The booking benchmark indexes its stored `ui.json`, including field bindings. A producer can also attach source to make function names, comments and API declarations searchable as text. The benchmark's React renderer runs in the host and stays outside the artifact. Existing revisions retain the passage coverage they had at publication.
 
 Include `files` and `passages` in the generator result or CAS draft. The validator checks each label against its file and UTF-16 offsets. Orama indexes the labels alongside the artifact description. Set `retrievalOptions: { indexPassageText: true }` to also search the text inside each published span. The built-in library reads the pinned files and caches the spans by revision. Text outside declared spans stays out of the index. A symbol lookup returns the parent revision and up to two passage references. The shortlist still fits the configured token budget. Request the text with `library.read(candidate, passage)` or send the ID, revision, file and span to the MCP `inspect` tool. The optional intent judge can also inspect a named passage before it selects an artifact. A read that exceeds the remaining evidence budget returns uncertainty. After a revision replaces a command, a fresh search finds the replacement and a pinned read still opens the old instructions.
 
