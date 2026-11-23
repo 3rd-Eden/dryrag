@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { simpleGit } from 'simple-git'
+import { diskPlugin } from 'dryrag/disk'
+import { gitPlugin } from 'dryrag/git'
 import { openProjectSkills } from 'dryrag/examples/project-skills'
 
 test('agents find a package by its stored reference and refresh the selected checkout', async t => {
@@ -152,4 +154,314 @@ test('a workspace root yields package skills and groups public subpaths under th
       assert.equal((await reader.search({ ...request, intent })).candidates[0].id, 'suite/events')
     }
   } finally { await reader.close() }
+})
+
+test('discovers Python, Rust workspace, Go module, and unversioned docs/config repositories with semantic references', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dryrag-ecosystems-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  async function initRepo(name, files, remoteUrl) {
+    const dir = join(root, name)
+    await mkdir(dir, { recursive: true })
+    const git = simpleGit(dir)
+    await git.init()
+    if (remoteUrl) await git.addRemote('origin', remoteUrl)
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(dir, path, '..'), { recursive: true })
+      await writeFile(join(dir, path), text)
+    }
+    await git.add(['.'])
+    await git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Initial commit'])
+    return { dir, git }
+  }
+
+  const pyRepo = await initRepo('httpx-lite', {
+    'pyproject.toml': [
+      '[project]',
+      'name = "httpx-lite"',
+      'version = "0.28.0"',
+      'description = "Async HTTP/2 transport client for Python services."',
+      '[project.scripts]',
+      'httpx-cli = "httpx_lite.cli:main"',
+      '[project.urls]',
+      'Repository = "https://github.com/acme/httpx-lite"'
+    ].join('\n'),
+    'README.rst': [
+      'httpx-lite',
+      '==========',
+      '',
+      'Send multiplexed HTTP/2 requests with automatic connection pooling.',
+      '',
+      'Quick Start',
+      '-----------',
+      '',
+      'Create a pooled async client:',
+      '',
+      '.. code-block:: python',
+      '',
+      '    async with AsyncPool() as client:',
+      '        res = await client.fetch("https://example.test")',
+      ''
+    ].join('\n'),
+    'src/httpx_lite/__init__.py': '__all__ = ["__version__", "AsyncPool", "send_request"]\nclass AsyncPool:\n    pass\n',
+    'src/httpx_lite/cli.py': 'def main():\n    return 0\n',
+    'docs/proxies.md': '# Forward & SOCKS Proxies\n\n## Tunnel Authentication\n\nConfigure CONNECT tunnel credentials per origin.\n',
+    'tests/test_pool.py': 'def test_pool(): assert True\n',
+    'CHANGELOG.md': '# Changelog\n\n## 0.28.0\n- Initial release.\n'
+  })
+
+  const rustRepo = await initRepo('search-workspace', {
+    'Cargo.toml': [
+      '[workspace]',
+      'members = ["crates/*", "!crates/bench-only"]',
+      '[workspace.package]',
+      'version = "1.4.0"',
+      'edition = "2024"',
+      'repository = "https://github.com/acme/search-workspace"'
+    ].join('\n'),
+    'crates/glob-walk/Cargo.toml': [
+      '[package]',
+      'name = "glob-walk"',
+      'version.workspace = true',
+      'edition.workspace = true',
+      'repository.workspace = true',
+      'description = "Recursive gitignore-aware directory traversal."'
+    ].join('\n'),
+    'crates/glob-walk/README.md': '# glob-walk\n\n## Usage\n\nTraverse directories while honoring ignore rules:\n\n```rust\nlet walker = WalkBuilder::new("./src").hidden(false).build();\n```\n',
+    'crates/glob-walk/src/lib.rs': 'pub use crate::walker::{\n    DirEntry, WalkBuilder,\n};\npub struct OverrideSet;\n',
+    'crates/glob-walk/examples/walk.rs': 'fn main() { let _ = glob_walk::WalkBuilder::new("."); }\n',
+    'crates/bench-only/Cargo.toml': '[package]\nname = "bench-only"\nversion = "0.1.0"\n'
+  })
+
+  const goRepo = await initRepo('router', {
+    'go.mod': 'module github.com/acme/router/v2\n\ngo 1.24\n',
+    'README.md': '# Router\n\nLightweight `net/http` multiplexer with radix route parameters.\n\n## Examples\n\nMount middleware and route handlers:\n\n```go\nr := router.NewMux()\nr.Use(Recoverer)\n```\n',
+    'router.go': 'package router\n\ntype Mux struct{}\n\nfunc NewMux() *Mux { return &Mux{} }\n',
+    'router_test.go': 'package router\nimport "testing"\nfunc TestMux(t *testing.T) {}\n',
+    'Makefile': 'test:\n\tgo test ./...\n'
+  }, 'https://github.com/acme/router.git')
+
+  const docsConfigRepo = await initRepo('edge-gateway-docs', {
+    'README.md': '# Edge Gateway Configuration\n\nManage Envoy virtual hosts, upstream mTLS secrets, and traffic experiments.\n\n## Workflow\n\nValidate routing bundles locally before opening a pull request:\n\n```sh\njust validate-config\n```\n',
+    'Justfile': 'validate-config:\n  echo "validating routes"\n',
+    'openapi.yaml': 'openapi: 3.1.0\ninfo:\n  title: Edge Control Plane\n  version: "1.0"\npaths:\n  /v1/routes:\n    get:\n      summary: List active virtual hosts\n',
+    'config/prod/routes.yaml': 'virtual_hosts:\n  - server_name: api.example.com\n    upstream: core_api\n',
+    'docs/mtls-onboarding.mdx': [
+      '---',
+      'title: mTLS Certificate Onboarding',
+      '---',
+      "import { Meta, Canvas } from '@storybook/blocks';",
+      '<Meta title="Gateway/mTLS" />',
+      '',
+      '## Certificate Provisioning',
+      '',
+      'Configure `client_certificate_name` and SAN validation on production upstreams.',
+      '<Canvas />'
+    ].join('\n'),
+    '.github/PULL_REQUEST_TEMPLATE.md': '## Checklist\n'
+  }, 'git@github.com:acme/edge-gateway-docs.git')
+
+  const storeDir = join(root, 'store')
+  const repositories = [pyRepo.dir, rustRepo.dir, goRepo.dir, docsConfigRepo.dir]
+  const request = { scope: 'polyglot', kind: 'skill', catalog: 'repository-packages' }
+  const { library, packages } = await openProjectSkills({ storeDir, repositories })
+  try {
+    assert.deepEqual(packages.sort(), [
+      'acme/edge-gateway-docs',
+      'github.com/acme/router/v2',
+      'glob-walk',
+      'httpx-lite'
+    ])
+    for (const key of packages) {
+      const created = await library.resolve({ ...request, key })
+      assert.equal(created.action, 'created')
+    }
+
+    const pySkill = await library.read({ scope: request.scope, id: 'httpx-lite' })
+    assert.equal(pySkill.source.ecosystem, 'python')
+    assert.equal(pySkill.source.releaseLine, '0.28')
+    assert.ok(!pySkill.source.paths.includes('CHANGELOG.md'))
+    assert.ok(!pySkill.source.paths.includes('tests/test_pool.py'))
+    assert.ok(Object.keys(pySkill.files).every(f => !/^references\/source-\d+\.md$/.test(f)))
+    assert.ok(pySkill.files['references/proxies.md'])
+    assert.match(pySkill.files['SKILL.md'], /## Quick Start/)
+    assert.match(pySkill.files['SKILL.md'], /`AsyncPool`/)
+    assert.match(pySkill.files['SKILL.md'], /`httpx-cli`/)
+    assert.match(pySkill.files['SKILL.md'], /\*\*Forward & SOCKS Proxies\*\* \(\[docs\/proxies\.md\]\(references\/proxies\.md\)\) — Tunnel Authentication/)
+
+    const rustSkill = await library.read({ scope: request.scope, id: 'glob-walk' })
+    assert.equal(rustSkill.source.ecosystem, 'rust')
+    assert.equal(rustSkill.source.version, '1.4.0')
+    assert.equal(rustSkill.source.releaseLine, '1.4')
+    assert.match(rustSkill.files['SKILL.md'], /`WalkBuilder`/)
+    assert.ok(rustSkill.files['references/lib-rs.md'].includes('```rust'))
+
+    const goSkill = await library.read({ scope: request.scope, id: 'github.com/acme/router/v2' })
+    assert.equal(goSkill.source.ecosystem, 'go')
+    assert.equal(goSkill.source.releaseLine, 'v2')
+    assert.ok(!goSkill.source.paths.includes('router_test.go'))
+    assert.ok(!goSkill.source.paths.includes('Makefile'))
+    assert.match(goSkill.files['SKILL.md'], /`NewMux`/)
+
+    const opsSkill = await library.read({ scope: request.scope, id: 'acme/edge-gateway-docs' })
+    assert.equal(opsSkill.source.ecosystem, 'repository')
+    assert.equal(opsSkill.source.version, null)
+    assert.ok(!opsSkill.source.paths.includes('.github/PULL_REQUEST_TEMPLATE.md'))
+    assert.ok(opsSkill.files['references/openapi-yaml.md'])
+    assert.ok(opsSkill.files['references/mtls-onboarding.md'])
+    assert.ok(!opsSkill.files['references/mtls-onboarding.md'].includes('<Meta'))
+    assert.ok(!opsSkill.files['references/mtls-onboarding.md'].includes('@storybook/blocks'))
+    assert.match(opsSkill.files['SKILL.md'], /\*\*mTLS Certificate Onboarding\*\* \(\[docs\/mtls-onboarding\.mdx\]\(references\/mtls-onboarding\.md\)\) — Certificate Provisioning/)
+
+    // Verify cross-ecosystem search by capability prose and exported identifiers.
+    assert.equal((await library.search({ ...request, intent: 'CONNECT tunnel credentials SOCKS proxy' })).candidates[0].id, 'httpx-lite')
+    assert.equal((await library.search({ ...request, intent: 'WalkBuilder' })).candidates[0].id, 'glob-walk')
+    assert.equal((await library.search({ ...request, intent: 'NewMux' })).candidates[0].id, 'github.com/acme/router/v2')
+    assert.equal((await library.search({ ...request, intent: 'client_certificate_name SAN validation Envoy' })).candidates[0].id, 'acme/edge-gateway-docs')
+
+    // Patch bump + CHANGELOG update keeps Python skill fresh; minor release marks stale.
+    await writeFile(join(pyRepo.dir, 'pyproject.toml'), (await writeFile(join(pyRepo.dir, 'CHANGELOG.md'), '# Changelog\n\n## 0.28.1\n- Fix typo.\n'), [
+      '[project]',
+      'name = "httpx-lite"',
+      'version = "0.28.1"',
+      'description = "Async HTTP/2 transport client for Python services."',
+      '[project.scripts]',
+      'httpx-cli = "httpx_lite.cli:main"',
+      '[project.urls]',
+      'Repository = "https://github.com/acme/httpx-lite"'
+    ].join('\n')))
+    await pyRepo.git.add(['.'])
+    await pyRepo.git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Patch 0.28.1'])
+    assert.equal((await library.check({ scope: request.scope, id: 'httpx-lite' })).state, 'fresh')
+
+    await writeFile(join(pyRepo.dir, 'pyproject.toml'), [
+      '[project]',
+      'name = "httpx-lite"',
+      'version = "0.29.0"',
+      'description = "Async HTTP/2 transport client for Python services."',
+      '[project.scripts]',
+      'httpx-cli = "httpx_lite.cli:main"',
+      '[project.urls]',
+      'Repository = "https://github.com/acme/httpx-lite"'
+    ].join('\n'))
+    await pyRepo.git.add(['pyproject.toml'])
+    await pyRepo.git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Minor 0.29.0'])
+    assert.match((await library.check({ scope: request.scope, id: 'httpx-lite' })).reason, /release/)
+
+    // Go test-only change stays fresh; unversioned config change marks stale and revises.
+    await writeFile(join(goRepo.dir, 'router_test.go'), 'package router\nimport "testing"\nfunc TestRoutes(t *testing.T) {}\n')
+    await goRepo.git.add(['router_test.go'])
+    await goRepo.git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Update Go tests'])
+    assert.equal((await library.check({ scope: request.scope, id: 'github.com/acme/router/v2' })).state, 'fresh')
+
+    await writeFile(join(docsConfigRepo.dir, 'config/prod/routes.yaml'), 'virtual_hosts:\n  - server_name: gateway.example.com\n    upstream: auth_service\n')
+    await docsConfigRepo.git.add(['config/prod/routes.yaml'])
+    await docsConfigRepo.git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Add gateway route'])
+    assert.equal((await library.check({ scope: request.scope, id: 'acme/edge-gateway-docs' })).state, 'stale')
+    const refreshedOps = await library.resolve({ ...request, key: 'acme/edge-gateway-docs' })
+    assert.equal(refreshedOps.action, 'revised')
+    assert.equal((await library.search({ ...request, intent: 'auth_service' })).candidates[0].id, 'acme/edge-gateway-docs')
+  } finally {
+    await library.close()
+  }
+})
+
+test('model-authored semantic sections project into agent-readable Git skill directories', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dryrag-projected-skills-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const sourceDir = join(root, 'gocode')
+  await mkdir(join(sourceDir, 'docs'), { recursive: true })
+  const sourceGit = simpleGit(sourceDir)
+  await sourceGit.init()
+  await writeFile(join(sourceDir, 'pyproject.toml'), '[project]\nname = "gocode"\ndescription = "Managed LLM gateway."\n')
+  await writeFile(join(sourceDir, 'README.md'), '# GoCode\n\nRoute OpenAI-compatible requests.\n\n```sh\ncurl http://localhost:8443/v1/models\n```\n')
+  await writeFile(join(sourceDir, 'docs/guardrails.md'), '# Guardrails\n\nEnable sensitive data moderation on chat completions.\n')
+  await sourceGit.add(['.'])
+  await sourceGit.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Init service'])
+
+  const remote = join(root, 'skills-remote.git')
+  const seed = join(root, 'seed')
+  await simpleGit().raw(['init', '--initial-branch=main', '--bare', remote])
+  await simpleGit().clone(remote, seed)
+  const seedGit = simpleGit(seed)
+  await seedGit.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'Init'])
+  await seedGit.push('origin', 'main')
+  for (const role of ['AUTHOR', 'COMMITTER']) {
+    for (const [field, value] of [['NAME', 'Fixture'], ['EMAIL', 'fixture@example.invalid']]) {
+      const variable = 'GIT_' + role + '_' + field
+      const original = process.env[variable]
+      process.env[variable] = value
+      t.after(() => { if (original === undefined) delete process.env[variable]; else process.env[variable] = original })
+    }
+  }
+
+  const { library, catalog } = await openProjectSkills({
+    repositories: [sourceDir],
+    plugins: async host => {
+      host.use(diskPlugin, { directory: join(root, 'local-store') })
+      host.use(gitPlugin, {
+        remote,
+        project: artifact => `skills/${artifact.id.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`
+      })
+    },
+    async generateJson({ prompt }) {
+      const parsed = JSON.parse(prompt)
+      const entries = Object.entries(parsed.evidence)
+      const [readmeId] = entries.find(([, v]) => v.path === 'README.md')
+      const [guardrailId] = entries.find(([, v]) => v.path === 'docs/guardrails.md')
+      return {
+        description: 'Route OpenAI-compatible LLM traffic through GoCode with moderation guardrails.',
+        sections: [
+          {
+            heading: 'Quick Start',
+            summary: 'Query available gateway models over the OpenAI-compatible endpoint.',
+            steps: [{ instruction: 'Check active routed models:', citation: readmeId }]
+          },
+          {
+            heading: 'Moderation & Guardrails',
+            steps: [{ instruction: 'Apply request moderation policies:', citation: guardrailId }]
+          }
+        ]
+      }
+    }
+  })
+
+  try {
+    const resolved = await library.resolve({ scope: 'platform', kind: 'skill', catalog, key: 'gocode' })
+    assert.equal(resolved.action, 'created')
+    await seedGit.pull('origin', 'main', ['--ff-only'])
+    const projectedSkill = await seedGit.show(['HEAD:skills/gocode/SKILL.md'])
+    const projectedGuardrails = await seedGit.show(['HEAD:skills/gocode/references/guardrails.md'])
+    assert.match(projectedSkill, /## Quick Start/)
+    assert.match(projectedSkill, /## Moderation & Guardrails/)
+    assert.match(projectedSkill, /\[docs\/guardrails\.md\]\(references\/guardrails\.md\)/)
+    assert.match(projectedGuardrails, /^# docs\/guardrails\.md\n\n# Guardrails/)
+  } finally {
+    await library.close()
+  }
+})
+
+test('indexes and reuses real open-source repositories across ecosystems', {
+  skip: !process.env.DRYRAG_OSS_REPOS && 'Set DRYRAG_OSS_REPOS to comma-separated open-source checkout paths'
+}, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dryrag-oss-test-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const repositories = process.env.DRYRAG_OSS_REPOS.split(',').map(p => p.trim()).filter(Boolean)
+  const storeDir = join(root, 'store')
+  const request = { scope: 'oss', kind: 'skill', catalog: 'repository-packages' }
+  const { library, packages } = await openProjectSkills({ storeDir, repositories })
+  try {
+    assert.ok(packages.length >= repositories.length)
+    for (const key of packages) {
+      const created = await library.resolve({ ...request, key })
+      assert.equal(created.action, 'created')
+      assert.ok(Object.keys(created.artifact.files).every(f => !/^references\/source-\d+\.md$/.test(f)))
+    }
+    for (const key of packages) {
+      assert.equal((await library.check({ scope: request.scope, id: key })).state, 'fresh')
+      assert.equal((await library.resolve({ ...request, key })).action, 'reused')
+    }
+  } finally {
+    await library.close()
+  }
 })
