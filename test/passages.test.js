@@ -231,3 +231,49 @@ test('a target question requires a second supported catalog within the evidence 
   assert.equal(limited.result.question, undefined)
   assert.equal(limited.checks.length, 0)
 })
+
+test('content indexing reads only declared published spans and reuses unchanged revision bytes', async () => {
+  const storage = createStorage()
+  const bytes = createStorage()
+  let reads = 0
+  const library = createDryrag({ storage, blobs: {
+    getItem(key) { reads++; return bytes.getItem(key) },
+    setItem: bytes.setItem.bind(bytes)
+  }, withClaim: (_ref, run) => run(), validate() {}, retrievalOptions: { indexPassageText: true } })
+  async function put(id, expected, capability) {
+    const text = 'Operation\n' + capability
+    return library.cas({ scope, id, expected, artifact: { kind: 'skill', description: 'Package guide',
+      files: { [file]: text + '\nundisclosed' }, passages: [{ file, label: 'Operation', span: [0, text.length] }] } })
+  }
+  const first = (await put('first', null, 'waterfall')).artifact
+  const find = intent => library.search({ scope, intent })
+  assert.equal((await find('waterfall')).candidates[0].id, 'first')
+  assert.deepEqual((await find('undisclosed')).candidates, [])
+  await put('second', null, 'templates')
+  reads = 0
+  assert.equal((await find('templates')).candidates[0].id, 'second')
+  assert.equal(reads, 1)
+  await put('first', first.revision, 'broadcasting')
+  assert.deepEqual((await find('waterfall')).candidates, [])
+  assert.equal((await find('broadcasting')).candidates[0].id, 'first')
+})
+
+test('a named API in prose leaves evidence space for its source in a crowded scope', async () => {
+  const library = createDryrag({ storage: createStorage(), withClaim: (_ref, run) => run(), validate() {},
+    retrievalOptions: { indexPassageText: true }, judge: async ({ candidates, inspect }) => {
+      assert.equal(candidates[0].id, 'messenger')
+      assert.ok(candidates.length <= 3)
+      const source = await inspect({ id: candidates[0].id, ...candidates[0].passages[0] })
+      assert.match(source, /export function makeMessenger/)
+      return { action: 'select', id: candidates[0].id }
+    } })
+  for (const id of ['messenger', ...Array.from({ length: 15 }, (_, i) => 'module-' + i)]) {
+    const code = id === 'messenger' ? '// Transport\nexport function makeMessenger() {}' : 'Generic package documentation'
+    await library.cas({ scope, id, expected: null, artifact: { kind: 'skill',
+      description: id === 'messenger' ? 'Transport adapter' : 'Which API does this package expose?',
+      files: { 'api.js': code }, searchableFiles: ['api.js'] } })
+  }
+  const found = await library.search({ scope, intent: 'Which package exposes makeMessenger?' })
+  assert.equal(found.match.id, 'messenger')
+  assert.ok(found.omitted > 0)
+})

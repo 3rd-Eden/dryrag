@@ -36,7 +36,7 @@ test('independent agents render fresh flight data and persist a restaurant view 
 
   const store = await openDiskStore(directory)
   try {
-    const rag = createDryrag(store)
+    const rag = createDryrag({ ...store, retrievalOptions: { indexPassageText: true }, validate() {} })
     const ref = { scope: 'bookings', id: table.id }
     const original = await rag.read({ ...ref, revision: table.revision })
     const latest = await rag.read(ref)
@@ -44,6 +44,24 @@ test('independent agents render fresh flight data and persist a restaurant view 
     assert.match(latest.files['ui.json'], /\/booking\/partySize/)
     assert.equal(latest.revision, secondTable.revision)
     assert.equal(flight.revision, secondFlight.revision)
+    const query = { scope: 'bookings', kind: 'ui' }
+    const binding = await rag.search({ ...query, intent: 'partySize' })
+    assert.deepEqual(binding.candidates.map(c => c.id), [table.id])
+    assert.match(await rag.read(binding.candidates[0], binding.candidates[0].passages[0]), /partySize/)
+
+    // A producer can publish reviewed component source beside the declarative spec.
+    const source = 'component.tsx'
+    const code = '// Recalculate the gratuity before rendering.\nexport function receiptTotal(amount: number) { return amount }'
+    const attached = await rag.cas({ ...ref, expected: latest.revision, artifact: {
+      ...latest, files: { ...latest.files, [source]: code }, searchableFiles: ['ui.json', source]
+    } })
+    for (const intent of ['gratuity', 'receiptTotal']) {
+      const [hit] = (await rag.search({ ...query, intent })).candidates
+      assert.equal(hit.revision, attached.artifact.revision)
+      assert.equal(hit.passages[0].file, source)
+      assert.ok((await rag.read(hit, hit.passages[0])).includes(intent))
+    }
+    assert.equal(await rag.read({ ...ref, revision: latest.revision }, { file: source }), null)
   } finally {
     await store.close()
   }

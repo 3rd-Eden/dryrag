@@ -1,12 +1,11 @@
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const scenario = process.argv[2]
 if (!['ui', 'skill'].includes(scenario)) throw new Error('Choose the ui or skill example')
-const output = resolve('.cache', 'benchmarks')
-await mkdir(output, { recursive: true })
-const directory = await mkdtemp(join(output, scenario + '-'))
-const options = { directory }
+const projectMode = scenario === 'skill' && process.argv.length > 3
+const options = {}
 const model = process.env.DRYRAG_GENERATION_MODEL
 let modelCalls = 0
 if (model) {
@@ -15,7 +14,8 @@ if (model) {
     model, baseURL: process.env.DRYRAG_GENERATION_BASE_URL,
     apiKey: process.env.DRYRAG_GENERATION_API_KEY, onUsage: () => { modelCalls++ }
   })
-  if (scenario === 'ui') options.generateSpec = generateJson
+  if (projectMode) options.generateJson = generateJson
+  else if (scenario === 'ui') options.generateSpec = generateJson
   else options.createSkill = createLiveSkill(generateJson)
 }
 const judge = process.env.DRYRAG_EXAMPLE_JUDGE
@@ -37,8 +37,39 @@ if (judge === 'openai') {
   throw new Error('Choose openai, jev or local-intent, or leave DRYRAG_EXAMPLE_JUDGE unset')
 }
 
-const report = scenario === 'ui'
-  ? await (await import('./ui.mjs')).runUiBenchmark(options)
-  : await (await import('./skill.mjs')).runSkillBenchmark(options)
-console.log(JSON.stringify({ scenario, generator: model ?? 'deterministic', modelCalls,
-  judge: judge ?? 'domain fixture', ...report }, null, 2))
+if (projectMode) {
+  const { values, positionals } = parseArgs({ args: process.argv.slice(3), allowPositionals: true, options: {
+    store: { type: 'string', default: '.cache/package-skills' }, scope: { type: 'string', default: 'my-packages' },
+    search: { type: 'string' }
+  } })
+  const { openProjectSkills } = await import('./project-skills.mjs')
+  const { library, packages, catalog } = await openProjectSkills({ ...options, repositories: positionals, storeDir: resolve(values.store) })
+  const request = { scope: values.scope, kind: 'skill', catalog }
+  try {
+    const changes = []
+    for (const key of packages) {
+      const result = await library.resolve({ ...request, key })
+      changes.push({ key, status: result.status, action: result.action, reason: result.reason, revision: result.artifact?.revision })
+      if (result.status !== 'ready') process.exitCode = 1
+    }
+    let search
+    if (values.search) {
+      const found = await library.search({ ...request, intent: values.search })
+      const first = found.match ?? found.candidates[0]
+      const passage = first?.passages?.[0]
+      search = { action: found.action, selected: found.match?.id, question: found.question,
+        candidates: found.candidates.map(({ id, revision, description, passages }) => ({ id, revision, description, passages })),
+        evidence: passage && { id: first.id, ...passage, text: await library.read(first, passage) } }
+    }
+    console.log(JSON.stringify({ changes, modelCalls, search }, null, 2))
+  } finally { await library.close() }
+} else {
+  const output = resolve('.cache', 'benchmarks')
+  await mkdir(output, { recursive: true })
+  options.directory = await mkdtemp(join(output, scenario + '-'))
+  const report = scenario === 'ui'
+    ? await (await import('./ui.mjs')).runUiBenchmark(options)
+    : await (await import('./skill.mjs')).runSkillBenchmark(options)
+  console.log(JSON.stringify({ scenario, generator: model ?? 'deterministic', modelCalls,
+    judge: judge ?? 'domain fixture', ...report }, null, 2))
+}
