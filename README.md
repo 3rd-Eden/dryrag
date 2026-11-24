@@ -75,7 +75,7 @@ For the OpenAI endpoint, use `OPENAI_API_KEY`. For another hosted endpoint, use 
 
 ## Find packages by capability
 
-Pass a local checkout, a workspace root, or an individual package directory. The example reads committed manifests across JavaScript/TypeScript (`package.json`, `pnpm-workspace.yaml`), Rust (`Cargo.toml` and Cargo workspaces), Python (`pyproject.toml`, `uv` workspaces, `setup.cfg`, `setup.py`), Go (`go.work`, `go.mod`), PHP (`composer.json`), Dart (`pubspec.yaml`), Java (`pom.xml`), and unversioned documentation, schema, or configuration repositories (falling back to the canonical `origin` slug or directory name). It reads committed Git objects without executing repository scripts.
+Pass a local checkout, a workspace root, or an individual package directory. The example reads committed manifests across JavaScript/TypeScript (`package.json`, `pnpm-workspace.yaml`), Rust (`Cargo.toml` and Cargo workspaces), Python (`pyproject.toml`, `uv` workspaces, `setup.cfg`), Go (`go.work`, `go.mod`), PHP (`composer.json`), Dart (`pubspec.yaml`), and unversioned documentation, schema, or configuration repositories (falling back to the credential-free `origin` slug or directory name). It reads committed Git objects without executing repository scripts.
 
 ```sh
 npm run example:skill -- --store .cache/team-skills ../supply ../replaces
@@ -93,7 +93,7 @@ npm run example:skill -- --store .cache/team-skills --search "createHttpMessenge
 
 Each artifact contains a semantically structured `SKILL.md`, human- and agent-readable `references/<slug>.md` files with topic outlines, and the commit used for generation. The offline author organizes usage examples under their documented headings, lists exported entry points and symbols, and strips Storybook MDX boilerplate. Set `DRYRAG_GENERATION_MODEL` to have a model author topical sections and cite exact source evidence for each step. Only the bounded evidence for the selected package goes to the author. Orama searches the stored skill and reference text. The search judge receives short summaries and can inspect pinned excerpts. [Package authoring skill](examples/skills/document-package/SKILL.md)
 
-The package example uses the regular artifact API. In an installed project, add `simple-git`, `smol-toml`, `micromatch`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
+The package example uses the regular artifact API. In an installed project, add `simple-git`, `smol-toml`, `ini`, `micromatch`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
 
 ```js
 import { openProjectSkills } from 'dryrag/examples/project-skills'

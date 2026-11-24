@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { basename, extname, join, matchesGlob } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { parse as parseIni } from 'ini'
 import micromatch from 'micromatch'
 import { parse as parseVersion } from 'semver'
 import { simpleGit } from 'simple-git'
@@ -15,7 +17,10 @@ const authorFormat = 2
 const step = z.object({ instruction: z.string().trim().min(1), citation: z.string() })
 const section = z.object({
   heading: z.string().trim().min(1).max(120),
-  summary: z.string().trim().min(1).max(600).optional(),
+  summary: z.preprocess(
+    val => (typeof val === 'string' && !val.trim() ? null : val),
+    z.string().trim().min(1).max(600).nullish()
+  ),
   steps: z.array(step).min(1).max(4)
 })
 const authoredSections = z.object({
@@ -60,6 +65,36 @@ function parseReleaseLine(version, ecosystem, id) {
   return null
 }
 
+// Normalize remote and manifest repository locators to credential-free identifiers
+// before storing them in artifact provenance or SKILL.md frontmatter.
+function normalizeRepository(value, fallback = '') {
+  const raw = typeof value === 'string'
+    ? value.trim()
+    : value && typeof value === 'object' && typeof value.url === 'string'
+      ? value.url.trim()
+      : ''
+  if (!raw) return fallback
+  const candidate = raw.replace(/^git\+/, '')
+  const scp = /^[^@\s/]+@([^:\s/]+):([^\s?#]+)$/.exec(candidate)
+  if (scp) {
+    const slug = scp[2].replace(/^\/+|(?:\.git)?\/?$/g, '')
+    return slug ? `${scp[1]}/${slug}` : fallback
+  }
+  try {
+    const parsed = new URL(candidate)
+    if (parsed.protocol === 'file:') return fileURLToPath(parsed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'ssh:' || parsed.protocol === 'git:') {
+      parsed.username = ''
+      parsed.password = ''
+      parsed.search = ''
+      parsed.hash = ''
+      parsed.pathname = parsed.pathname.replace(/(?:\.git)?\/+$/, '').replace(/\.git$/, '') || '/'
+      return parsed.href.replace(/\/$/, '')
+    }
+  } catch { /* shorthand slug or local filesystem path */ }
+  return candidate.replace(/\/\/[^/\s]+@/, '//').replace(/[?#].*$/, '').replace(/(?:\.git)?\/+$/, '').replace(/\.git$/, '')
+}
+
 // Identity rule: derive stable provenance and fallback identity from a remote URL
 // when a repository has no package manifest (docs, schemas, or ops configs).
 async function remoteIdentity(git, directory) {
@@ -68,13 +103,18 @@ async function remoteIdentity(git, directory) {
     raw = (await git.raw(['config', '--get', 'remote.origin.url'])).trim()
   } catch { /* local checkout without a configured remote */ }
   if (raw) {
-    const ssh = /^[^@\s]+@[^:\s]+:([^\s]+?)(?:\.git)?\/?$/.exec(raw)
-    if (ssh) return { url: raw, slug: ssh[1].replace(/^\/+/, '') }
+    const normalized = normalizeRepository(raw, directory)
+    const stripped = raw.replace(/^git\+/, '')
+    const scp = /^[^@\s/]+@[^:\s/]+:([^\s?#]+)$/.exec(stripped)
+    if (scp) {
+      const slug = scp[1].replace(/^\/+|(?:\.git)?\/?$/g, '')
+      if (slug) return { url: normalized, slug }
+    }
     try {
-      const parsed = new URL(raw)
+      const parsed = new URL(stripped)
       if (parsed.protocol !== 'file:') {
         const slug = parsed.pathname.replace(/^\/+|(?:\.git)?\/?$/g, '')
-        if (slug) return { url: raw, slug }
+        if (slug) return { url: normalized, slug }
       }
     } catch { /* local filesystem remote path */ }
   }
@@ -82,14 +122,14 @@ async function remoteIdentity(git, directory) {
 }
 
 function parseGoMod(text) {
-  const clean = text.replace(/\/\/.*$/gm, '')
+  const clean = text.replace(/(?:^|\s)\/\/.*$/gm, '')
   const mod = /^\s*module\s+"?([^\s"]+)"?/m.exec(clean)?.[1]
   const go = /^\s*go\s+([0-9.]+)/m.exec(clean)?.[1]
   return mod ? { name: mod, goVersion: go } : null
 }
 
 function parseGoWork(text) {
-  const clean = text.replace(/\/\/.*$/gm, '')
+  const clean = text.replace(/(?:^|\s)\/\/.*$/gm, '')
   const dirs = []
   for (const block of clean.matchAll(/^\s*use\s*\(([\s\S]*?)\)/gm)) {
     for (const line of block[1].split(/\r?\n/)) {
@@ -133,8 +173,11 @@ function parsePyprojectManifest(raw, fallbackUrl) {
       return [rel, 'src/' + rel]
     })
   const urls = project.urls ?? {}
-  const repository = urls.Repository ?? urls.repository ?? urls.Source ?? urls.source ??
-    urls.Homepage ?? urls.homepage ?? poetry.repository ?? fallbackUrl
+  const repository = normalizeRepository(
+    urls.Repository ?? urls.repository ?? urls.Source ?? urls.source ??
+    urls.Homepage ?? urls.homepage ?? poetry.repository,
+    fallbackUrl
+  )
   const modName = name ? name.replace(/^.*\//, '').replace(/[-.]+/g, '_').toLowerCase() : null
   const entryTargets = [
     ...(modName ? [`${modName}/__init__.py`, `src/${modName}/__init__.py`, `${modName}/__main__.py`, `src/${modName}/__main__.py`] : []),
@@ -148,22 +191,19 @@ function parsePyprojectManifest(raw, fallbackUrl) {
   }
 }
 
-function parseSetupCfg(raw, fallbackUrl) {
-  const metadataSection = /^\[metadata\][ \t]*\r?\n([\s\S]*?)(?=^\[|\z)/m.exec(raw)?.[1] ?? ''
-  const field = key => new RegExp(`^\\s*${key}\\s*=\\s*(.+)$`, 'm').exec(metadataSection)?.[1]?.trim()
-  const name = field('name')
-  const version = field('version')
+function readSetupCfg(raw, fallbackUrl) {
+  const parsed = parseIni(raw)
+  const meta = parsed.metadata && typeof parsed.metadata === 'object' ? parsed.metadata : {}
+  const name = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : undefined
+  const rawVersion = typeof meta.version === 'string' ? meta.version.trim() : ''
+  const version = rawVersion && !rawVersion.startsWith('attr:') && !rawVersion.startsWith('file:') ? rawVersion : null
+  const description = typeof meta.description === 'string' && meta.description.trim() ? meta.description.trim() : undefined
+  const repository = normalizeRepository(meta.url, fallbackUrl)
+  const modName = name ? name.replace(/[-.]+/g, '_').toLowerCase() : null
   return {
-    ecosystem: 'python', name, version: version && !version.startsWith('attr:') && !version.startsWith('file:') ? version : null,
-    description: field('description'), repository: field('url') || fallbackUrl
-  }
-}
-
-function parseSetupPy(raw, fallbackUrl) {
-  const field = key => new RegExp(`\\b${key}\\s*=\\s*['"]([^'"]+)['"]`).exec(raw)?.[1]?.trim()
-  return {
-    ecosystem: 'python', name: field('name'), version: field('version') ?? null,
-    description: field('description'), repository: field('url') || fallbackUrl
+    ecosystem: 'python', name, version, description, repository,
+    entryTargets: modName ? [`${modName}/__init__.py`, `src/${modName}/__init__.py`] : [],
+    entries: modName ? [modName] : []
   }
 }
 
@@ -183,20 +223,8 @@ function parseCargoManifest(raw, workspacePkg, fallbackUrl) {
       ecosystem: 'rust', name: pkg.name, version: typeof pkg.version === 'string' ? pkg.version : null,
       description: pkg.description, keywords: pkg.keywords, edition: pkg.edition,
       rustVersion: pkg['rust-version'], ...(lib && { lib }), ...(bins.length && { bins }),
-      repository: pkg.repository || fallbackUrl, entryTargets, entries
+      repository: normalizeRepository(pkg.repository, fallbackUrl), entryTargets, entries
     }
-  }
-}
-
-function parsePomManifest(raw, fallbackUrl) {
-  const withoutParent = raw.replace(/<parent>[\s\S]*?<\/parent>/g, '')
-  const tag = key => new RegExp(`<${key}>([^<$]+)</${key}>`).exec(withoutParent)?.[1]?.trim()
-  const group = tag('groupId')
-  const artifact = tag('artifactId')
-  if (!artifact) return null
-  return {
-    ecosystem: 'java', name: group ? `${group}:${artifact}` : artifact,
-    version: tag('version') ?? null, description: tag('description'), repository: fallbackUrl
   }
 }
 
@@ -241,6 +269,124 @@ async function packageInventory(directory, git, commit) {
     return { imports, consoleCommands }
   }
 
+  const ecosystemEntries = []
+  let deferredEcosystem = null
+  const queueEcosystem = (path, pkg, owner, imports = []) => {
+    ecosystemEntries.push([path, pkg, owner, imports])
+  }
+
+  if (files.has('Cargo.toml')) {
+    const rootCargo = parseCargoManifest(await show('Cargo.toml'), undefined, origin.url)
+    if (rootCargo.manifest) queueEcosystem('', rootCargo.manifest, undefined, rootCargo.manifest.entries)
+    const ws = rootCargo.cargoWorkspace
+    if (Array.isArray(ws?.members) && ws.members.length) {
+      const patterns = [
+        ...ws.members.map(p => p.replace(/^\.\/+|\/+$/g, '')).filter(p => p && p !== '.'),
+        ...(ws.exclude ?? []).map(p => '!' + p.replace(/^\.\/+|\/+$/g, ''))
+      ]
+      const members = patterns.length ? micromatch(dirs, patterns, { dot: true }) : []
+      for (const path of members) {
+        if (!files.has(path + '/Cargo.toml')) continue
+        const memberCargo = parseCargoManifest(await show(path + '/Cargo.toml'), rootCargo.wsPkg, origin.url)
+        if (memberCargo.manifest) queueEcosystem(path, memberCargo.manifest, undefined, memberCargo.manifest.entries)
+      }
+    }
+  }
+
+  if (files.has('pyproject.toml') || files.has('setup.cfg')) {
+    const rawPyproject = files.has('pyproject.toml') ? await show('pyproject.toml') : null
+    const rootPy = rawPyproject ? parsePyprojectManifest(rawPyproject, origin.url) : null
+    const cfgPy = (!rootPy?.name && files.has('setup.cfg')) ? readSetupCfg(await show('setup.cfg'), origin.url) : null
+    const mergedPy = rootPy && cfgPy
+      ? {
+          ...rootPy,
+          name: rootPy.name || cfgPy.name,
+          version: rootPy.version ?? cfgPy.version,
+          description: rootPy.description ?? cfgPy.description,
+          repository: rawPyproject && rootPy.repository !== origin.url ? rootPy.repository : cfgPy.repository,
+          entryTargets: [...new Set([...cfgPy.entryTargets, ...rootPy.entryTargets])],
+          entries: [...new Set([...cfgPy.entries, ...rootPy.entries])]
+        }
+      : (rootPy ?? cfgPy)
+    let pyMembers = 0
+    const uvWs = rootPy?.uvWorkspace
+    if (Array.isArray(uvWs?.members) && uvWs.members.length) {
+      const patterns = [
+        ...uvWs.members.map(p => p.replace(/^\.\/+|\/+$/g, '')).filter(p => p && p !== '.'),
+        ...(uvWs.exclude ?? []).map(p => '!' + p.replace(/^\.\/+|\/+$/g, ''))
+      ]
+      for (const path of patterns.length ? micromatch(dirs, patterns, { dot: true }) : []) {
+        if (!files.has(path + '/pyproject.toml')) continue
+        const memberPy = parsePyprojectManifest(await show(path + '/pyproject.toml'), origin.url)
+        if (memberPy.name) {
+          queueEcosystem(path, memberPy, undefined, memberPy.entries)
+          pyMembers += 1
+        }
+      }
+    }
+    if (mergedPy?.name) {
+      queueEcosystem('', mergedPy, undefined, mergedPy.entries)
+    } else if (!pyMembers && mergedPy) {
+      deferredEcosystem ??= [{ ...mergedPy, name: origin.slug }, mergedPy.entries]
+    }
+  }
+
+  if (files.has('go.work') || files.has('go.mod')) {
+    let goCount = 0
+    const collectGo = async path => {
+      const modFile = path ? path + '/go.mod' : 'go.mod'
+      if (!files.has(modFile)) return
+      const parsed = parseGoMod(await show(modFile))
+      if (!parsed) return
+      const short = parsed.name.replace(/\/v\d+$/, '').split('/').pop()
+      queueEcosystem(path, {
+        ecosystem: 'go', name: parsed.name, version: null, goVersion: parsed.goVersion,
+        repository: origin.url, entryTargets: ['doc.go', `${short}.go`, 'main.go', 'cmd/*/main.go']
+      }, undefined, [parsed.name])
+      goCount += 1
+    }
+    if (files.has('go.work')) {
+      for (const dir of parseGoWork(await show('go.work'))) await collectGo(dir)
+    }
+    if (files.has('go.mod') && (!files.has('go.work') || !goCount)) await collectGo('')
+  }
+
+  if (files.has('composer.json')) {
+    const composer = JSON.parse(await show('composer.json'))
+    const namespaces = Object.keys(composer.autoload?.['psr-4'] ?? {}).map(ns => ns.replace(/\\+$/, ''))
+    const bins = Array.isArray(composer.bin) ? composer.bin.map(b => basename(b)) : []
+    if (composer.name) {
+      queueEcosystem('', {
+        ecosystem: 'php', name: composer.name,
+        version: typeof composer.version === 'string' ? composer.version : null,
+        description: composer.description, keywords: composer.keywords,
+        autoload: composer.autoload, bin: composer.bin,
+        repository: normalizeRepository(composer.homepage, origin.url)
+      }, undefined, [...namespaces, ...bins])
+    } else {
+      deferredEcosystem ??= [{
+        ecosystem: 'php', name: origin.slug,
+        version: typeof composer.version === 'string' ? composer.version : null,
+        description: composer.description, keywords: composer.keywords,
+        autoload: composer.autoload, bin: composer.bin, repository: origin.url
+      }, [...namespaces, ...bins]]
+    }
+  }
+
+  if (files.has('pubspec.yaml')) {
+    const pub = parseYaml(await show('pubspec.yaml')) ?? {}
+    const execs = Object.keys(pub.executables ?? {})
+    const pkg = {
+      ecosystem: 'dart', name: pub.name || origin.slug,
+      version: typeof pub.version === 'string' ? pub.version : null,
+      description: pub.description, repository: normalizeRepository(pub.repository, origin.url),
+      entryTargets: pub.name ? [`lib/${pub.name}.dart`] : []
+    }
+    if (pub.name) queueEcosystem('', pkg, undefined, execs)
+    else deferredEcosystem ??= [pkg, execs]
+  }
+
+  let deferredJsRoot = null
   if (files.has('package.json')) {
     const readJson = async path => JSON.parse(await show(path))
     const manifest = await readJson('package.json')
@@ -252,7 +398,8 @@ async function packageInventory(directory, git, commit) {
     // A recursive pattern discovers manifests. A declared module directory can
     // also own public imports when the root package supplies its manifest.
     const moduleDirs = new Set(micromatch(members, patterns.filter(glob => !glob.includes('**') && !glob.startsWith('!'))))
-    const rootManifest = { ...manifest, name: manifest.name || origin.slug, repository: manifest.repository || origin.url }
+    const rootRepository = normalizeRepository(manifest.repository, origin.url)
+    const rootManifest = { ...manifest, name: manifest.name || origin.slug, repository: rootRepository }
     const memberOwnedDirs = []
     const pendingMembers = []
     for (const path of members) {
@@ -265,7 +412,7 @@ async function packageInventory(directory, git, commit) {
           memberOwnedDirs.push(path)
           const { imports, consoleCommands } = jsImportsAndBins(memberPkg)
           pendingMembers.push([path, {
-            ...memberPkg, repository: memberPkg.repository || rootManifest.repository,
+            ...memberPkg, repository: normalizeRepository(memberPkg.repository, rootRepository),
             ...(consoleCommands.length && { consoleCommands })
           }, undefined, [...parentImports, ...imports]])
         }
@@ -280,103 +427,46 @@ async function packageInventory(directory, git, commit) {
         .filter(target => target.startsWith(path + '/')).map(target => target.slice(path.length + 1))
       pendingMembers.push([path, {
         name: manifest.name + primary.slice(1), version: manifest.version ?? null,
-        repository: rootManifest.repository, exports: Object.fromEntries(exports),
+        repository: rootRepository, exports: Object.fromEntries(exports),
         type: manifest.type
       }, { name: manifest.name, localTargets }, parentImports])
     }
-    if (manifest.version || !patterns.length || !pendingMembers.length) {
-      const { imports, consoleCommands } = jsImportsAndBins(rootManifest, memberOwnedDirs)
-      register('', { ...rootManifest, ...(consoleCommands.length && { consoleCommands }) }, undefined, imports)
+    const hasOtherEcosystem = ecosystemEntries.length > 0 || deferredEcosystem !== null
+    const hasJsEntry = ['main', 'module', 'browser', 'exports', 'bin', 'types', 'typings', 'typesVersions']
+      .some(key => manifest[key] !== undefined)
+    const hasJsCode = [...files].some(f =>
+      (!f.includes('/') && /\.[cm]?[jt]sx?$/i.test(f) && !/\.(?:config|conf|rc)\.[cm]?[jt]s$/i.test(f)) ||
+      /^(?:src|lib)\/.*\.[cm]?[jt]sx?$/i.test(f)
+    )
+    const shouldRegisterRoot = hasOtherEcosystem
+      ? Boolean(manifest.name && !manifest.private && (hasJsEntry || hasJsCode))
+      : Boolean(manifest.version || !patterns.length || !pendingMembers.length)
+    const { imports, consoleCommands } = jsImportsAndBins(rootManifest, memberOwnedDirs)
+    const rootPkg = { ...rootManifest, ...(consoleCommands.length && { consoleCommands }) }
+    if (shouldRegisterRoot) {
+      register('', rootPkg, undefined, imports)
+    } else if (!pendingMembers.length) {
+      deferredJsRoot = [rootPkg, imports]
     }
     for (const args of pendingMembers) register(...args)
-  } else if (files.has('Cargo.toml')) {
-    const rootCargo = parseCargoManifest(await show('Cargo.toml'), undefined, origin.url)
-    if (rootCargo.manifest) register('', rootCargo.manifest, undefined, rootCargo.manifest.entries)
-    const ws = rootCargo.cargoWorkspace
-    if (Array.isArray(ws?.members) && ws.members.length) {
-      const patterns = [
-        ...ws.members.map(p => p.replace(/^\.\/+|\/+$/g, '')).filter(p => p && p !== '.'),
-        ...(ws.exclude ?? []).map(p => '!' + p.replace(/^\.\/+|\/+$/g, ''))
-      ]
-      const members = patterns.length ? micromatch(dirs, patterns, { dot: true }) : []
-      for (const path of members) {
-        if (!files.has(path + '/Cargo.toml')) continue
-        const memberCargo = parseCargoManifest(await show(path + '/Cargo.toml'), rootCargo.wsPkg, origin.url)
-        if (memberCargo.manifest) register(path, memberCargo.manifest, undefined, memberCargo.manifest.entries)
-      }
-    }
-  } else if (files.has('pyproject.toml')) {
-    const rootPy = parsePyprojectManifest(await show('pyproject.toml'), origin.url)
-    const uvWs = rootPy.uvWorkspace
-    if (Array.isArray(uvWs?.members) && uvWs.members.length) {
-      const patterns = [
-        ...uvWs.members.map(p => p.replace(/^\.\/+|\/+$/g, '')).filter(p => p && p !== '.'),
-        ...(uvWs.exclude ?? []).map(p => '!' + p.replace(/^\.\/+|\/+$/g, ''))
-      ]
-      for (const path of patterns.length ? micromatch(dirs, patterns, { dot: true }) : []) {
-        if (!files.has(path + '/pyproject.toml')) continue
-        const memberPy = parsePyprojectManifest(await show(path + '/pyproject.toml'), origin.url)
-        if (memberPy.name) register(path, memberPy, undefined, memberPy.entries)
-      }
-    }
-    if (rootPy.name || !result.size) {
-      const pkg = { ...rootPy, name: rootPy.name || origin.slug }
-      register('', pkg, undefined, pkg.entries)
-    }
-  } else if (files.has('setup.cfg') || files.has('setup.py')) {
-    const py = files.has('setup.cfg')
-      ? parseSetupCfg(await show('setup.cfg'), origin.url)
-      : parseSetupPy(await show('setup.py'), origin.url)
-    const name = py.name || origin.slug
-    const modName = py.name ? py.name.replace(/[-.]+/g, '_').toLowerCase() : null
-    register('', {
-      ...py, name,
-      entryTargets: modName ? [`${modName}/__init__.py`, `src/${modName}/__init__.py`] : []
-    }, undefined, modName ? [modName] : [])
-  } else if (files.has('go.work') || files.has('go.mod')) {
-    const registerGo = async path => {
-      const modFile = path ? path + '/go.mod' : 'go.mod'
-      if (!files.has(modFile)) return
-      const parsed = parseGoMod(await show(modFile))
-      if (!parsed) return
-      const short = parsed.name.replace(/\/v\d+$/, '').split('/').pop()
-      register(path, {
-        ecosystem: 'go', name: parsed.name, version: null, goVersion: parsed.goVersion,
-        repository: origin.url, entryTargets: ['doc.go', `${short}.go`, 'main.go', 'cmd/*/main.go']
-      }, undefined, [parsed.name])
-    }
-    if (files.has('go.work')) {
-      for (const dir of parseGoWork(await show('go.work'))) await registerGo(dir)
-    }
-    if (files.has('go.mod') && (!files.has('go.work') || !result.size)) await registerGo('')
-  } else if (files.has('composer.json')) {
-    const composer = JSON.parse(await show('composer.json'))
-    const namespaces = Object.keys(composer.autoload?.['psr-4'] ?? {}).map(ns => ns.replace(/\\+$/, ''))
-    const bins = Array.isArray(composer.bin) ? composer.bin.map(b => basename(b)) : []
-    register('', {
-      ecosystem: 'php', name: composer.name || origin.slug,
-      version: typeof composer.version === 'string' ? composer.version : null,
-      description: composer.description, keywords: composer.keywords,
-      autoload: composer.autoload, bin: composer.bin, repository: origin.url
-    }, undefined, [...namespaces, ...bins])
-  } else if (files.has('pubspec.yaml')) {
-    const pub = parseYaml(await show('pubspec.yaml')) ?? {}
-    const execs = Object.keys(pub.executables ?? {})
-    register('', {
-      ecosystem: 'dart', name: pub.name || origin.slug,
-      version: typeof pub.version === 'string' ? pub.version : null,
-      description: pub.description, repository: pub.repository || origin.url,
-      entryTargets: pub.name ? [`lib/${pub.name}.dart`] : []
-    }, undefined, execs)
-  } else if (files.has('pom.xml')) {
-    const pom = parsePomManifest(await show('pom.xml'), origin.url)
-    register('', pom ?? { ecosystem: 'java', name: origin.slug, version: null, repository: origin.url })
+  }
+
+  for (const [path, pkg, owner, imports] of ecosystemEntries) {
+    if (!result.has(pkg.name)) register(path, pkg, owner, imports)
+  }
+
+  if (!result.size && deferredEcosystem) {
+    register('', deferredEcosystem[0], undefined, deferredEcosystem[1])
+  }
+  if (!result.size && deferredJsRoot) {
+    register('', deferredJsRoot[0], undefined, deferredJsRoot[1])
   }
 
   // Repositories without a package manifest (documentation hubs, OpenAPI/Protobuf
   // specs, Envoy/Terraform configs, or polyglot services) register by canonical slug.
   if (!result.size) {
-    const ecosystem = files.has('build.gradle') || files.has('build.gradle.kts') ? 'java'
+    const ecosystem = files.has('pom.xml') || files.has('build.gradle') || files.has('build.gradle.kts') ? 'java'
+      : files.has('setup.py') ? 'python'
       : files.has('Gemfile') || [...files].some(f => !f.includes('/') && f.endsWith('.gemspec')) ? 'ruby'
       : files.has('mix.exs') ? 'elixir'
       : files.has('Package.swift') ? 'swift'
@@ -386,11 +476,16 @@ async function packageInventory(directory, git, commit) {
     register('', { ecosystem, name: origin.slug, version: null, repository: origin.url })
   }
 
+  const dirCounts = new Map()
+  for (const item of result.values()) {
+    dirCounts.set(item.memberPath, (dirCounts.get(item.memberPath) ?? 0) + 1)
+  }
   const paths = Array.from(result.values(), item => item.memberPath)
   for (const item of result.values()) {
     const itemPrefix = item.memberPath && item.memberPath + '/'
     item.excluded = paths.filter(path => path !== item.memberPath && path.startsWith(itemPrefix))
       .map(path => path.slice(itemPrefix.length))
+    item.sharedDirectory = (dirCounts.get(item.memberPath) ?? 0) > 1
   }
   return result
 }
@@ -399,11 +494,20 @@ const manifestBasenames = new Set([
   'package.json', 'pnpm-workspace.yaml', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
   'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'poetry.lock', 'uv.lock', 'Pipfile', 'Pipfile.lock',
   'setup.cfg', 'go.mod', 'go.sum', 'go.work', 'go.work.sum', 'composer.json', 'composer.lock',
-  'pubspec.yaml', 'pubspec.lock', 'pom.xml'
+  'pubspec.yaml', 'pubspec.lock'
 ])
 
+const ecosystemCodePattern = {
+  javascript: /\.[cm]?[jt]sx?$/i,
+  python: /\.py$/i,
+  rust: /\.rs$/i,
+  go: /\.go$/i,
+  php: /\.php$/i,
+  dart: /\.dart$/i
+}
+
 // A skill depends on its own committed sources, API metadata, and release line.
-async function inspectPackage({ git, commit, prefix, directory, manifest, excluded, owner, imports }) {
+async function inspectPackage({ git, commit, prefix, directory, manifest, excluded, sharedDirectory, owner, imports }) {
   const path = prefix.replace(/\/$/, '')
   const tree = path ? commit + ':' + path : commit
   if (!manifest.name) throw new Error('Expected a named package or repository in ' + directory)
@@ -414,15 +518,25 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
     'requiresPython', 'scripts', 'edition', 'rustVersion', 'goVersion', 'autoload']
   const api = Object.fromEntries(apiKeys.filter(key => manifest[key] !== undefined).map(key => [key, manifest[key]]))
   const consoleCommands = manifest.consoleCommands ?? []
-  const targets = owner?.localTargets ?? [
+  const explicitTargets = owner?.localTargets ?? [
     ...entryPaths([api.main, api.module, api.browser, api.exports, api.imports, api.types, api.typings, api.typesVersions, api.bin]),
-    ...(manifest.entryTargets ?? []),
+    ...(api.lib?.path ? [api.lib.path] : []),
+    ...(api.bins ?? []).map(b => b.path).filter(Boolean)
+  ]
+  const declaredTargets = [
+    ...explicitTargets,
+    ...(manifest.entryTargets ?? [])
+  ]
+  const targets = [
+    ...declaredTargets,
     'openapi.yaml', 'openapi.yml', 'openapi.json', 'swagger.yaml', 'swagger.yml', 'swagger.json',
     'asyncapi.yaml', 'asyncapi.yml', 'asyncapi.json', 'schema.graphql', 'schema.graphqls',
     'action.yml', 'action.yaml',
     ...((ecosystem === 'repository' || ecosystem === 'terraform')
       ? ['Justfile', 'justfile', 'Makefile', 'main.tf', 'variables.tf', 'outputs.tf'] : [])
   ]
+  const codePattern = (sharedDirectory && ecosystemCodePattern[ecosystem]) ||
+    /\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|scala|swift|cs|php|ex|exs|dart|c|h|cc|cpp|hpp|tf|hcl)$/i
   const listing = await git.raw(['ls-tree', '--full-tree', '-rlz', tree])
   const entries = listing.split('\0')
   const nestedPackages = entries.flatMap(entry => {
@@ -434,7 +548,7 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
     const row = /^(100644|100755) blob (\w+)\s+(\d+)\t([^\r\n]+)$/.exec(entry)
     if (!row) continue
     const [, , blob, size, filePath] = row
-    if (/(^|\/)\.[^/]+|(?:^|\/)(?:node_modules|vendor|target|dist|build|out|coverage|__pycache__|venv|site-packages|Pods|DerivedData)(\/|$)/.test(filePath)) continue
+    if (/(^|\/)(?:\.[^/]+|node_modules)(\/|$)/.test(filePath)) continue
     if (manifestBasenames.has(filePath) || excluded.some(dir => filePath.startsWith(dir + '/'))) continue
     // Exclude community, governance, and release boilerplate so changelogs and licenses
     // neither crowd out the 12-file budget nor churn skills during patch releases.
@@ -443,7 +557,11 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
     const isTest = /(^|[/.])(?:__tests__|tests?|specs?|fixtures?|testdata|benches|benchmarks?|benchsuite|fuzz|mocks?|__mocks__)(?:[/.]|$)/i.test(filePath) ||
       /_test\.(?:go|py|rs|rb|exs)$/i.test(filePath) || /^test_[^/]+\.py$/i.test(basename(filePath)) ||
       /\.(?:test|spec|stories)\.[^/]+$/i.test(filePath) || /^(?:conftest|setup)\.py$/i.test(basename(filePath))
-    const entrypoint = !isTest && (targets.some(pattern => matchesGlob(filePath, pattern)) || /\.proto$/i.test(filePath))
+    // Explicitly declared manifest targets (such as ./dist/api.js) take precedence
+    // over generated-directory exclusions so public API changes invalidate freshness.
+    const explicitEntry = !isTest && explicitTargets.some(pattern => matchesGlob(filePath, pattern))
+    if (!explicitEntry && /(?:^|\/)(?:vendor|target|dist|build|out|coverage|__pycache__|venv|site-packages|Pods|DerivedData)(\/|$)/.test(filePath)) continue
+    const entrypoint = explicitEntry || (!isTest && (targets.some(pattern => matchesGlob(filePath, pattern)) || /\.proto$/i.test(filePath)))
     const docGuide = !readme && !isTest && (
       (/^(?:docs?|documentation|guides?|recipes?|how-?tos?|tutorials?|architecture|adr|rfcs?)\//i.test(filePath) &&
         /\.(?:md|mdx|markdown|rst|adoc|txt)$/i.test(filePath)) ||
@@ -453,7 +571,7 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
       /\.(?:md|mdx|markdown|rst|adoc|txt|[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|cs|php|ex|exs|dart|sh|ya?ml|toml|tf)$/i.test(filePath)
     const docs = docGuide || exampleFile
     const code = !readme && !entrypoint && !docs && !isTest && !nestedPackages.some(nested => filePath.startsWith(nested)) && (
-      /\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|scala|swift|cs|php|ex|exs|dart|c|h|cc|cpp|hpp|tf|hcl)$/i.test(filePath) ||
+      codePattern.test(filePath) ||
       (ecosystem === 'repository' && /^(?:config|manifests|charts|policies|routes)\/.*\.ya?ml$/i.test(filePath))
     )
     if (readme || entrypoint || docs || code) {
@@ -465,7 +583,7 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
     authorFormat, api, ...(imports.length ? [imports] : []),
     evidence.map(({ path: p, blob }) => [p, blob])
   ])).digest('hex')
-  const repository = (typeof manifest.repository === 'string' ? manifest.repository : manifest.repository?.url) || directory
+  const repository = normalizeRepository(manifest.repository, directory)
   return {
     git, api, ecosystem, imports, consoleCommands, evidence,
     source: {
@@ -807,9 +925,16 @@ async function writePackageSkill(snapshot, previous, reason, generateJson) {
       }
     }
     const citationEnum = z.enum([...evidenceBlocks.keys()])
-    const promptSchema = authoredSections.extend({
-      sections: z.array(section.extend({ steps: z.array(step.extend({ citation: citationEnum })).min(1).max(4) })).min(1).max(6)
+    const strictStep = z.strictObject({ instruction: z.string(), citation: citationEnum })
+    const strictSection = z.strictObject({
+      heading: z.string(),
+      summary: z.string().nullable(),
+      steps: z.array(strictStep)
     })
+    const { $schema, ...schema } = z.toJSONSchema(z.strictObject({
+      description: z.string(),
+      sections: z.array(strictSection)
+    }))
     const rawResult = await generateJson({
       system: await readFile(new URL('./skills/document-package/SKILL.md', import.meta.url), 'utf8'),
       prompt: JSON.stringify({
@@ -818,7 +943,7 @@ async function writePackageSkill(snapshot, previous, reason, generateJson) {
         reason, previousSkill: previous?.files['SKILL.md']?.slice(0, 3000),
         evidence: Object.fromEntries(evidenceBlocks)
       }),
-      schema: z.toJSONSchema(promptSchema)
+      schema
     })
     const parsed = rawResult && Array.isArray(rawResult.sections)
       ? authoredSections.parse(rawResult)

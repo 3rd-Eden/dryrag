@@ -395,6 +395,7 @@ test('model-authored semantic sections project into agent-readable Git skill dir
     }
   }
 
+  let capturedSchema = null
   const { library, catalog } = await openProjectSkills({
     repositories: [sourceDir],
     plugins: async host => {
@@ -404,7 +405,8 @@ test('model-authored semantic sections project into agent-readable Git skill dir
         project: artifact => `skills/${artifact.id.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}`
       })
     },
-    async generateJson({ prompt }) {
+    async generateJson({ prompt, schema }) {
+      capturedSchema = schema
       const parsed = JSON.parse(prompt)
       const entries = Object.entries(parsed.evidence)
       const [readmeId] = entries.find(([, v]) => v.path === 'README.md')
@@ -419,6 +421,7 @@ test('model-authored semantic sections project into agent-readable Git skill dir
           },
           {
             heading: 'Moderation & Guardrails',
+            summary: null,
             steps: [{ instruction: 'Apply request moderation policies:', citation: guardrailId }]
           }
         ]
@@ -426,16 +429,175 @@ test('model-authored semantic sections project into agent-readable Git skill dir
     }
   })
 
+  function assertOpenAiStrictSchema(node, path = '$') {
+    if (!node || typeof node !== 'object') return
+    if (path === '$') assert.equal('$schema' in node, false, 'root schema must omit $schema')
+    if (node.type === 'object' || node.properties) {
+      assert.equal(node.additionalProperties, false, `${path} must set additionalProperties: false`)
+      const propKeys = Object.keys(node.properties ?? {}).sort()
+      const reqKeys = [...(node.required ?? [])].sort()
+      assert.deepEqual(reqKeys, propKeys, `${path} must list every property in required`)
+      for (const [key, child] of Object.entries(node.properties ?? {})) {
+        assertOpenAiStrictSchema(child, `${path}.${key}`)
+      }
+    }
+    if (node.items) assertOpenAiStrictSchema(node.items, `${path}[]`)
+    for (const variant of node.anyOf ?? []) assertOpenAiStrictSchema(variant, `${path}|anyOf`)
+  }
+
   try {
     const resolved = await library.resolve({ scope: 'platform', kind: 'skill', catalog, key: 'gocode' })
     assert.equal(resolved.action, 'created')
+    assert.ok(capturedSchema, 'expected generateJson to receive a JSON schema')
+    assertOpenAiStrictSchema(capturedSchema)
+    const sectionProps = capturedSchema.properties.sections.items.properties
+    const summaryTypes = Array.isArray(sectionProps.summary.type)
+      ? [...sectionProps.summary.type].sort()
+      : sectionProps.summary.anyOf.map(branch => branch.type).sort()
+    assert.deepEqual(summaryTypes, ['null', 'string'])
     await seedGit.pull('origin', 'main', ['--ff-only'])
     const projectedSkill = await seedGit.show(['HEAD:skills/gocode/SKILL.md'])
     const projectedGuardrails = await seedGit.show(['HEAD:skills/gocode/references/guardrails.md'])
     assert.match(projectedSkill, /## Quick Start/)
     assert.match(projectedSkill, /## Moderation & Guardrails/)
+    assert.doesNotMatch(projectedSkill, /\bnull\b/)
     assert.match(projectedSkill, /\[docs\/guardrails\.md\]\(references\/guardrails\.md\)/)
     assert.match(projectedGuardrails, /^# docs\/guardrails\.md\n\n# Guardrails/)
+  } finally {
+    await library.close()
+  }
+})
+
+test('strips Git credentials, tracks explicit dist entrypoints, and resolves tooling package.json and trailing setup.cfg manifests', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dryrag-review-regressions-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  async function initRepo(name, files, remoteUrl) {
+    const dir = join(root, name)
+    await mkdir(dir, { recursive: true })
+    const git = simpleGit(dir)
+    await git.init()
+    if (remoteUrl) await git.addRemote('origin', remoteUrl)
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(dir, path, '..'), { recursive: true })
+      await writeFile(join(dir, path), text)
+    }
+    await git.add(['.'])
+    await git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Initial commit'])
+    return { dir, git }
+  }
+
+  // 1. HTTPS origin with credentials + query token on an unversioned docs repo
+  const docsRepo = await initRepo('runbooks-checkout', {
+    'README.md': '# Edge Runbooks\n\nDrain regional traffic safely before maintenance.\n'
+  }, 'https://ci-bot:dummy-secret-pass@github.com/acme/edge-runbooks.git?token=leak123#frag')
+
+  // 2. Package explicitly exporting ./dist/api.js with git+https credentialed manifest URL
+  const distRepo = await initRepo('acme-dist', {
+    'package.json': JSON.stringify({
+      name: '@acme/dist-sdk',
+      version: '1.0.0',
+      repository: 'git+https://oauth2:ghp_secret999@github.com/acme/dist-sdk.git',
+      exports: './dist/api.js'
+    }),
+    'README.md': '# Dist SDK\n\nCompiled client runtime.\n',
+    'dist/api.js': 'export function createSession() { return "v1" }\n',
+    'dist/unreferenced.bundle.js': 'export const internalBundle = 1\n'
+  })
+
+  // 3. Repository with a tooling package.json alongside a Python pyproject.toml
+  const polyToolingRepo = await initRepo('py-with-js-tooling', {
+    'package.json': JSON.stringify({
+      name: 'repo-lint-tools',
+      version: '1.0.0',
+      devDependencies: { prettier: '^3.2.0', husky: '^9.0.0' },
+      scripts: { format: 'prettier --check .' }
+    }),
+    'eslint.config.js': 'export default []\n',
+    'pyproject.toml': [
+      '[project]',
+      'name = "neural-indexer"',
+      'version = "0.4.2"',
+      'description = "Batch vector indexing worker for Python."'
+    ].join('\n'),
+    'README.md': '# Neural Indexer\n\nIndex embeddings in streaming batches.\n',
+    'src/neural_indexer/__init__.py': 'def build_index(records):\n    return len(records)\n'
+  })
+
+  // 4. Repository with a valid setup.cfg ending with [metadata] and no trailing newline
+  const setupCfgRepo = await initRepo('legacy-cfg-pkg', {
+    'setup.cfg': [
+      '[options]',
+      'packages = find:',
+      'python_requires = >=3.10',
+      '',
+      '[metadata]',
+      'name = legacy-ini-pkg',
+      'version = 2.5.0',
+      'description = Declarative INI-configured Python library',
+      'url = https://deploy:ini-secret@github.com/acme/legacy-ini-pkg.git'
+    ].join('\n'),
+    'README.md': '# Legacy INI Package\n\nParse legacy wire frames.\n',
+    'legacy_ini_pkg/__init__.py': 'def decode_frame(raw: bytes) -> dict:\n    return {"size": len(raw)}\n'
+  })
+
+  const storeDir = join(root, 'store')
+  const scope = 'regressions'
+  const request = { scope, kind: 'skill', catalog: 'repository-packages' }
+  const { library, packages } = await openProjectSkills({
+    storeDir,
+    repositories: [docsRepo.dir, distRepo.dir, polyToolingRepo.dir, setupCfgRepo.dir]
+  })
+
+  try {
+    assert.deepEqual(
+      [...packages].sort(),
+      ['@acme/dist-sdk', 'acme/edge-runbooks', 'legacy-ini-pkg', 'neural-indexer']
+    )
+
+    for (const key of packages) {
+      const res = await library.resolve({ ...request, key })
+      assert.equal(res.action, 'created')
+    }
+
+    // Verify zero credentials in provenance or SKILL.md frontmatter across all skills
+    for (const key of ['acme/edge-runbooks', '@acme/dist-sdk', 'legacy-ini-pkg']) {
+      const artifact = await library.read({ scope, id: key })
+      const serialized = JSON.stringify(artifact)
+      for (const secret of ['ci-bot', 'dummy-secret-pass', 'leak123', 'oauth2', 'ghp_secret999', 'ini-secret']) {
+        assert.equal(serialized.includes(secret), false, `credential "${secret}" leaked into ${key}`)
+      }
+    }
+    const runbooksSkill = await library.read({ scope, id: 'acme/edge-runbooks' })
+    assert.equal(runbooksSkill.source.repository, 'https://github.com/acme/edge-runbooks')
+    assert.match(runbooksSkill.files['SKILL.md'], /repository: "https:\/\/github\.com\/acme\/edge-runbooks"/)
+
+    const distSkill = await library.read({ scope, id: '@acme/dist-sdk' })
+    assert.equal(distSkill.source.repository, 'https://github.com/acme/dist-sdk')
+    assert.ok(distSkill.source.paths.includes('dist/api.js'), 'explicit ./dist/api.js target must be tracked')
+    assert.equal(distSkill.source.paths.includes('dist/unreferenced.bundle.js'), false, 'undeclared dist files remain excluded')
+    assert.match(distSkill.files['SKILL.md'], /`createSession`/)
+
+    // Mutate exported function in ./dist/api.js at the same package version -> must report stale and revise
+    await writeFile(join(distRepo.dir, 'dist/api.js'), 'export function openChannel() { return "v2" }\n')
+    await distRepo.git.add(['dist/api.js'])
+    await distRepo.git.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Change exported API'])
+    assert.equal((await library.check({ scope, id: '@acme/dist-sdk' })).state, 'stale')
+    const revisedDist = await library.resolve({ ...request, key: '@acme/dist-sdk' })
+    assert.equal(revisedDist.action, 'revised')
+    assert.match(revisedDist.artifact.files['SKILL.md'], /`openChannel`/)
+
+    // Verify Python identity won over tooling package.json
+    const pySkill = await library.read({ scope, id: 'neural-indexer' })
+    assert.equal(pySkill.source.ecosystem, 'python')
+    assert.equal(pySkill.source.version, '0.4.2')
+
+    // Verify trailing [metadata] in setup.cfg kept declared name, version, and releaseLine
+    const iniSkill = await library.read({ scope, id: 'legacy-ini-pkg' })
+    assert.equal(iniSkill.source.ecosystem, 'python')
+    assert.equal(iniSkill.source.version, '2.5.0')
+    assert.equal(iniSkill.source.releaseLine, '2.5')
+    assert.equal(iniSkill.source.repository, 'https://github.com/acme/legacy-ini-pkg')
   } finally {
     await library.close()
   }
