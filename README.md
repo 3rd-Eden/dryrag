@@ -75,7 +75,7 @@ For the OpenAI endpoint, use `OPENAI_API_KEY`. For another hosted endpoint, use 
 
 ## Find packages by capability
 
-Pass a local checkout, a workspace root, or an individual package directory. The example reads the committed package manifest and the workspace patterns in `pnpm-workspace.yaml` or `package.json`. A workspace root can omit its version. Each named, versioned package gets its own skill. The example reads committed Git objects without executing package scripts.
+Pass a local checkout, a workspace root, or an individual package directory. The example reads committed manifests across JavaScript/TypeScript (`package.json`, `pnpm-workspace.yaml`), Rust (`Cargo.toml` and Cargo workspaces), Python (`pyproject.toml`, `uv` workspaces, `setup.cfg`), Go (`go.work`, `go.mod`), PHP (`composer.json`), Dart (`pubspec.yaml`), and unversioned documentation, schema, or configuration repositories (falling back to the credential-free `origin` slug or directory name). It reads committed Git objects without executing repository scripts.
 
 ```sh
 npm run example:skill -- --store .cache/team-skills ../supply ../replaces
@@ -91,9 +91,9 @@ npm run example:skill -- --store .cache/team-skills ../mcp-layer ../sumo
 npm run example:skill -- --store .cache/team-skills --search "createHttpMessengerServer"
 ```
 
-Each artifact contains a `SKILL.md`, source references, and the commit used for generation. The offline author extracts usage examples. Set `DRYRAG_GENERATION_MODEL` to have a model describe capabilities and cite the source for each step. Only the bounded evidence for the selected package goes to the author. Orama searches the stored skill and reference text. The search judge receives short summaries and can inspect pinned excerpts. [Package authoring skill](examples/skills/document-package/SKILL.md)
+Each artifact contains a semantically structured `SKILL.md`, human- and agent-readable `references/<slug>.md` files with topic outlines, and the commit used for generation. The offline author organizes usage examples under their documented headings, lists exported entry points and symbols, and strips Storybook MDX boilerplate. Set `DRYRAG_GENERATION_MODEL` to have a model author topical sections and cite exact source evidence for each step. Only the bounded evidence for the selected package goes to the author. Orama searches the stored skill and reference text. The search judge receives short summaries and can inspect pinned excerpts. [Package authoring skill](examples/skills/document-package/SKILL.md)
 
-The package example uses the regular artifact API. In an installed project, add `simple-git`, `micromatch`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
+The package example uses the regular artifact API. In an installed project, add `simple-git`, `smol-toml`, `ini`, `mdast-util-from-markdown`, `mdast-util-to-string`, `micromatch`, `semver`, `yaml`, `unstorage`, and `proper-lockfile` for the disk example.
 
 ```js
 import { openProjectSkills } from 'dryrag/examples/project-skills'
@@ -209,11 +209,12 @@ const publisher = createGitPublisher({
   mode: 'pull-request', // or 'direct'
   owner: 'acme',
   repo: 'artifacts',
-  octokit
+  octokit,
+  project: artifact => artifact.kind === 'skill' ? `skills/${artifact.id}` : null
 })
 ```
 
-Each operation takes a fresh snapshot of the target branch. Use `publish({ artifact, expected })` with a validated immutable revision and the previous published revision, or `null` for a new ID. A direct writer retries a competing push and checks the current revision again. A pull request writer uses one branch per operation. A retry can recover a pushed branch or a pull request after the response is lost. `list({scope})` and `read({scope,id})` read the target branch. Proposed artifacts become visible there after merge. `read({scope,id,revision})` reads a pinned revision. A snapshot requires a temporary shallow clone and a network round trip per operation.
+Each operation observes one commit on the target branch. Use `publish({ artifact, expected })` with a validated immutable revision and the previous published revision, or `null` for a new ID. A direct writer retries a competing push and checks the current revision again. A pull request writer uses one branch per operation. A retry can recover a pushed branch or a pull request after the response is lost. Supply `project(artifact)` to write repository-relative files—either a target directory path for `artifact.files` or an explicit `{ [path]: content }` map—in the same commit or pull request. Revision updates delete obsolete projected paths, duplicate aliases delete the duplicate's projected paths, and collisions with `dryrag/` or paths owned by another file fail before commit. `list({scope})` and `read({scope,id})` read the target branch. Proposed artifacts become visible there after merge. `read({scope,id,revision})` reads a pinned revision. Writes use an isolated shallow clone per operation. Reads reuse one local shallow checkout, check the remote branch tip before reading mutable heads, and serve already-fetched pinned revisions from disk. To retain the read checkout across restarts, install `proper-lockfile` and pass a dedicated `directory`. Each active publisher needs its own cache directory. Call `close()` to release the directory for the next publisher.
 
 `reconcile({scope,canonical,duplicate})` takes an ID and observed revision for each item, records an alias for compatible artifacts, and preserves the old revision. Direct mode checks both heads on each push attempt. Pull request mode includes both observed heads in the proposed commit. A change to either head causes a merge conflict with the default Git merge driver. A reviewer who overrides a conflict controls the content that goes into the target branch.
 

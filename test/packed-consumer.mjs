@@ -6,10 +6,12 @@ import test from 'node:test'
 import { locks } from 'node:worker_threads'
 import { createDryrag } from 'dryrag'
 import { diskPlugin, openDiskStore } from 'dryrag/disk'
+import { gitPlugin } from 'dryrag/git'
 import { oramaPlugin } from 'dryrag/orama'
 import { dryragPlugin } from 'dryrag/plugins'
 import { mcpPlugin } from 'dryrag/mcp'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { simpleGit } from 'simple-git'
 import { createLiveSkill } from 'dryrag/examples/live'
 import { companyStorage } from 'dryrag-consumer-memory'
 
@@ -74,3 +76,37 @@ test('the installed skill generator can load its authoring instructions', async 
     files: { 'package.json': '{"name":"demo"}' }, testScript: 'test' })
   assert.match(result.files['references/testing.md'], /npm run test/)
 })
+
+test('gitPlugin projects readable skill trees alongside an independently packaged storage plugin', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dryrag-packed-git-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const remote = join(root, 'remote.git')
+  const seed = join(root, 'seed')
+  await simpleGit().raw(['init', '--initial-branch=main', '--bare', remote])
+  await simpleGit().clone(remote, seed)
+  const seedGit = simpleGit(seed)
+  await seedGit.raw(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'Init'])
+  await seedGit.push('origin', 'main')
+  for (const role of ['AUTHOR', 'COMMITTER']) {
+    for (const [field, value] of [['NAME', 'Fixture'], ['EMAIL', 'fixture@example.invalid']]) {
+      const variable = 'GIT_' + role + '_' + field
+      const original = process.env[variable]
+      process.env[variable] = value
+      t.after(() => { if (original === undefined) delete process.env[variable]; else process.env[variable] = original })
+    }
+  }
+  const library = await createDryrag({
+    withClaim: (_id, work) => locks.request('dryrag-packed-git', () => work()),
+    validate() {},
+    plugins: async host => {
+      host.use(companyStorage)
+      host.use(gitPlugin, { remote, project: item => `skills/${item.id}` })
+    }
+  })
+  t.after(() => library.close())
+  const published = await library.cas({ scope: 'warehouse', id: 'track', expected: null, artifact: draft })
+  assert.equal(published.status, 'ready')
+  await seedGit.pull('origin', 'main', ['--ff-only'])
+  assert.equal(await seedGit.show(['HEAD:skills/track/SKILL.md']), 'Follow the parcel.')
+})
+

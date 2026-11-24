@@ -111,6 +111,22 @@ test('find and inspect a symbol present only inside a pinned skill reference', a
   assert.match(await library.read(hit, hit.passages[0]), /verifyDeliveryMac/)
 })
 
+test('content search reads the published revision when the local staging store is unavailable', async () => {
+  const storage = createStorage()
+  const writer = createDryrag({ storage, withClaim: (_ref, run) => run(), validate() {} })
+  const { artifact } = await writer.cas({ scope, id: 'delivery', expected: null, artifact: makeDraft(symbols) })
+  const { files, ...head } = artifact
+  const reader = createDryrag({
+    storage: createStorage(),
+    blobs: { getItem() { throw new Error('Staging store unavailable') } },
+    publisher: { list: () => [head], read: ref => writer.read(ref) },
+    retrievalOptions: { indexPassageText: true }
+  })
+  const result = await reader.search({ scope, intent: 'incoming delivery' })
+  assert.equal(result.candidates[0].revision, artifact.revision)
+  assert.equal(await reader.read(head, head.passages[0]), files[file].slice(...head.passages[0].span))
+})
+
 test('a small budget retains the candidate, and a delayed external index cannot invent a passage', async () => {
   const storage = createStorage()
   const library = createDryrag({ storage, withClaim: (_ref, work) => work(), validate() {} })
