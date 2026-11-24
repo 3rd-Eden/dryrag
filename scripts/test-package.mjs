@@ -14,12 +14,17 @@ try {
     const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', consumer], { cwd })
     tarballs.push(join(consumer, JSON.parse(stdout)[0].filename))
   }
+  // Import and search before installing any of the host's optional integrations.
+  await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'dryrag-consumer', type: 'module', private: true }))
+  await run('npm', ['install', '--no-audit', '--no-fund', tarballs[0]], { cwd: consumer })
+  await cp(join(root, 'test/packed-core.mjs'), join(consumer, 'packed-core.mjs'))
+  const core = await run(process.execPath, ['--test', 'packed-core.mjs'], { cwd: consumer })
+  process.stdout.write(core.stdout)
   // Install the package as a user would, along with the optional dependencies for these scenarios.
   const hostPackages = ['@json-render/core', '@json-render/react', '@modelcontextprotocol/client',
     '@modelcontextprotocol/server', '@typesafe-ai/sdk', 'ini', 'openai', 'proper-lockfile', 'react', 'react-dom', 'simple-git', 'smol-toml', 'mdast-util-from-markdown', 'mdast-util-to-string', 'micromatch', 'semver', 'unstorage', 'yaml']
-  const dependencies = Object.fromEntries(hostPackages.map(pkg => [pkg, manifest.devDependencies[pkg]]))
-  await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'dryrag-consumer', type: 'module', dependencies }))
-  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...tarballs], { cwd: consumer })
+  const dependencies = hostPackages.map(pkg => pkg + '@' + manifest.devDependencies[pkg])
+  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...dependencies, tarballs[1]], { cwd: consumer })
 
   const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'project-skills.test.js', 'mcp.test.js', 'packed-consumer.mjs']
   for (const path of [...tests, 'fixtures/mcp-host.mjs']) {

@@ -2,6 +2,16 @@
 
 Find, reuse, and revise artifacts across agent runs. The repository includes two executable benchmarks for the artifact lifecycle. The separate retrieval gate measures whether a general-purpose judge selects the right artifact.
 
+## Install
+
+Use Node.js 26 and ESM. To try a release candidate, run `npm pack` in this checkout. In your application, install the resulting tarball and the two peers used by the disk example below.
+
+```sh
+npm install /path/to/dryrag-0.1.0.tgz 'unstorage@^2.0.0-beta.0' proper-lockfile
+```
+
+Once version 0.1.0 is published, use `dryrag@^0.1.0` in place of the tarball. For a host that supplies its own retrieval client, install just DRYRAG. [Integration guide](docs/plugins.md)
+
 ## Load plugins
 
 Pass native Avvio plugins to `createDryrag` and await startup. Use `host.use(plugin, options)` for a plugin that needs configuration. A host can mix bundled integrations and plugins from npm.
@@ -127,7 +137,6 @@ The skill records its original `createdAt`, the current revision's `generatedAt`
 
 ## Use the artifact library
 
-To try this checkout in another project, run `npm pack` here and install the resulting tarball in the host. For local storage, also install `unstorage` and `proper-lockfile`. The same API accepts an existing Unstorage driver, a shared coordinator and a host model.
 
 ```js
 import { createDryrag } from 'dryrag'
