@@ -163,7 +163,7 @@ export function createArtifactLibrary(options, createSearch) {
             const key = JSON.stringify([item.id, item.revision])
             let texts = previousBodies?.get(key)
             if (!texts) {
-              const artifact = (await getBytes(item, item.revision)) ?? await lookup(item)
+              const artifact = await lookup(item)
               if (!artifact) throw new Error('Published passage revision unavailable')
               texts = item.passages.map(({ file, span }) => artifact.files[file].slice(...span))
             }

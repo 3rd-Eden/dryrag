@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, rm, writeFile, chmod, readFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, rename, rm, writeFile, chmod, readFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -204,6 +204,56 @@ test('a validated merge publishes both heads and one immutable revision in the s
   assert.deepEqual(await library.read(second.artifact), second.artifact)
 })
 
+test('a persistent checkout has one active reader and survives failed initialization', async t => {
+  const { remote } = await fixture(t)
+  const directory = await mkdtemp(join(tmpdir(), 'dryrag-cache-test-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const wrongBranch = createGitPublisher({ remote, branch: 'missing', directory })
+  await assert.rejects(wrongBranch.list({ scope: 'catalog' }))
+  await wrongBranch.close()
+  assert.deepEqual(await readdir(directory), [])
+
+  const readers = [0, 1].map(() => createGitPublisher({ remote, directory }))
+  try {
+    const results = await Promise.allSettled(readers.map(reader => reader.list({ scope: 'catalog' })))
+    const owner = results.findIndex(result => result.status === 'fulfilled')
+    assert.ok(owner >= 0)
+    assert.equal(results[1 - owner].reason?.code, 'ELOCKED')
+    assert.deepEqual(await readers[owner].list({ scope: 'catalog' }), [])
+    await readers[owner].close()
+    assert.deepEqual(await readers[1 - owner].list({ scope: 'catalog' }), [])
+  } finally {
+    await Promise.all(readers.map(reader => reader.close()))
+  }
+})
+
+test('a reopened cache verifies the target before serving pinned revisions', async t => {
+  const { remote, publisher } = await fixture(t)
+  const item = artifact('flight')
+  await publisher.publish({ artifact: item, expected: null })
+  const directory = await mkdtemp(join(tmpdir(), 'dryrag-warm-test-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const first = createGitPublisher({ remote, directory })
+  try {
+    assert.equal((await first.read(item)).revision, item.revision)
+  } finally {
+    await first.close()
+  }
+
+  await rename(remote, remote + '.offline')
+  const restarted = createGitPublisher({ remote, directory })
+  try {
+    await assert.rejects(restarted.read(item))
+    await assert.rejects(restarted.read(item))
+    await rename(remote + '.offline', remote)
+    assert.equal((await restarted.read(item)).revision, item.revision)
+    await rename(remote, remote + '.offline')
+    assert.equal((await restarted.read(item)).revision, item.revision)
+  } finally {
+    await restarted.close()
+  }
+})
+
 test('passage indexing and repeated searches reuse one Git read checkout and fetch only when the branch moves', async t => {
   const { remote, publisher: writer } = await fixture(t)
   const scope = 'catalog'
@@ -320,7 +370,7 @@ test('project maps readable skill directories into commits and PRs, cleans stale
   const scope = 'engineering'
   const v1 = {
     scope, kind: 'skill', id: '@tools/rivet', revision: randomUUID(), description: 'Register plugins',
-    files: { 'SKILL.md': '# Rivet v1\n', 'references/legacy.md': 'Legacy hook guide\n' }
+    files: { 'SKILL.md': '# Rivet v1\n', 'references/legacy.md': 'Legacy hook guide\n', examples: 'One example\n' }
   }
   assert.equal((await publisher.publish({ artifact: v1, expected: null })).status, 'published')
   const summaryItem = {
@@ -363,7 +413,7 @@ test('project maps readable skill directories into commits and PRs, cleans stale
   t.after(() => prPublisher.close())
   const v2 = {
     ...v1, revision: randomUUID(),
-    files: { 'SKILL.md': '# Rivet v2\n', 'references/current.md': 'Updated hook guide\n' }
+    files: { 'SKILL.md': '# Rivet v2\n', 'references/current.md': 'Updated hook guide\n', 'examples/hook.md': 'Hook example\n' }
   }
   const proposed = await prPublisher.publish({ artifact: v2, expected: v1.revision })
   assert.equal(proposed.status, 'proposed')

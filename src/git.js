@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -145,7 +145,7 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
         const temporary = directory === undefined
         const dir = temporary ? await mkdtemp(join(tmpdir(), 'dryrag-git-read-')) : directory
         let onExit
-        let createdEmpty = temporary
+        let releaseCache
         if (temporary) {
           onExit = () => rmSync(dir, { recursive: true, force: true })
           process.once('exit', onExit)
@@ -153,23 +153,18 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
         try {
           let initialized = false
           if (!temporary) {
-            if (existsSync(dir)) {
-              const entries = await readdir(dir)
-              if (entries.length > 0) {
-                let marker = null
-                try {
-                  marker = JSON.parse(await readFile(join(dir, readCacheMarker), 'utf8'))
-                } catch { /* missing or unreadable cache marker */ }
-                if (marker?.version !== 1 || marker.remote !== remote || marker.branch !== branch) {
-                  throw new Error('Refusing to use unrecognized Git read cache directory: ' + dir)
-                }
-                initialized = true
-              } else {
-                createdEmpty = true
+            const { default: lockfile } = await import('proper-lockfile')
+            await mkdir(dir, { recursive: true })
+            releaseCache = await lockfile.lock(dir)
+            if ((await readdir(dir)).length) {
+              let marker
+              try {
+                marker = JSON.parse(await readFile(join(dir, readCacheMarker), 'utf8'))
+              } catch { /* missing or unreadable cache marker */ }
+              if (marker?.version !== 1 || marker.remote !== remote || marker.branch !== branch) {
+                throw new Error('Refusing to use unrecognized Git read cache directory: ' + dir)
               }
-            } else {
-              await mkdir(dir, { recursive: true })
-              createdEmpty = true
+              initialized = true
             }
           }
           const git = simpleGit(dir, { allowConfig: ['core.symlinks'] })
@@ -185,15 +180,14 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
           }
           const storage = createStorage({ driver: fsDriver({ base: dir }) })
           const oid = (await git.revparse(['HEAD'])).trim()
-          replica = { dir, temporary, onExit, git, storage, oid, scopes: new Map() }
+          replica = { dir, temporary, onExit, releaseCache, git, storage, oid, verified: !initialized, scopes: new Map() }
           if (!initialized) return replica
         } catch (error) {
           if (temporary) {
             process.off('exit', onExit)
             await rm(dir, { recursive: true, force: true })
-          } else if (createdEmpty) {
-            await rm(dir, { recursive: true, force: true })
           }
+          await releaseCache?.()
           throw error
         }
       }
@@ -202,11 +196,14 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
       if (remoteTip !== replica.oid) {
         await replica.git.raw(['fetch', '--depth=1', '--no-tags', remote, '+' + targetRef + ':refs/dryrag/target'])
         await waitReadersIdle()
+        replica.verified = false
+        replica.oid = null
+        replica.scopes.clear()
         await replica.git.raw(['-c', 'core.symlinks=false', 'reset', '--hard', 'refs/dryrag/target'])
         await replica.git.clean('fdx')
         replica.oid = (await replica.git.revparse(['HEAD'])).trim()
-        replica.scopes.clear()
       }
+      replica.verified = true
       return replica
     })().finally(() => { syncing = null })
   }
@@ -247,7 +244,7 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
     if (revision) {
       // Published revisions on the target branch are immutable. Serve a revision
       // already present in the synced checkout without another remote check.
-      if (replica && !syncing && !closed) {
+      if (replica?.verified && !syncing && !closed) {
         readers++
         let cached
         try {
@@ -322,23 +319,6 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
       const result = await snapshot(async (git, storage, workDir) => {
         const { done, changes, files = [], remove = [], previousRevision } = await plan(git, storage)
         if (done) return done
-        if (mode === 'pull-request' && (await git.listRemote(['--heads', 'origin', ref])).trim()) {
-          await git.fetch('origin', ref)
-          for (const [key, value] of changes) {
-            const existing = JSON.parse(await git.show(['FETCH_HEAD:' + toPath(key)]))
-            if (!isDeepStrictEqual(existing, value)) throw new Error('Proposal branch contains a different revision')
-          }
-          for (const [path, content] of files) {
-            if ((await git.raw(['--literal-pathspecs', 'ls-tree', '-z', 'FETCH_HEAD', '--', path])) === '' ||
-                await git.show(['FETCH_HEAD:' + path]) !== content) {
-              throw new Error('Proposal branch contains different projected files')
-            }
-          }
-          if (remove.length && (await git.raw(['--literal-pathspecs', 'ls-tree', '-z', 'FETCH_HEAD', '--', ...remove])) !== '') {
-            throw new Error('Proposal branch retains removed projected files')
-          }
-          return proposal(destination, revision, previousRevision)
-        }
         const base = (await git.revparse('HEAD')).trim()
         if (remove.length) await git.raw(['--literal-pathspecs', 'rm', '-f', '--ignore-unmatch', '--', ...remove])
         for (const [key, value] of changes) await storage.setItem(key, value)
@@ -347,7 +327,23 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
           await mkdir(dirname(target), { recursive: true })
           await writeFile(target, content)
         }
-        await git.raw(['--literal-pathspecs', 'add', '-f', '--', ...changes.map(([key]) => toPath(key)), ...files.map(([path]) => path)])
+        const written = [...changes.map(([key]) => toPath(key)), ...files.map(([path]) => path)]
+        await git.raw(['--literal-pathspecs', 'add', '-f', '--', ...written])
+        if (mode === 'pull-request' && (await git.listRemote(['--heads', 'origin', ref])).trim()) {
+          await git.fetch('origin', ref)
+          // Compare the same index entries that a fresh proposal would commit. A
+          // removed file may now be a directory containing new projected files.
+          for (const [key, value] of changes) {
+            const stored = JSON.parse(await git.show(['FETCH_HEAD:' + toPath(key)]))
+            if (!isDeepStrictEqual(stored, value)) throw new Error('Proposal branch contains a different revision')
+          }
+          const paths = new Set([...files.map(([path]) => path), ...remove])
+          if (paths.size) {
+            const diff = await git.raw(['--literal-pathspecs', 'diff', '--cached', '--name-only', '--no-renames', '-z', 'FETCH_HEAD', '--', ...paths])
+            if (diff.split('\0').some(path => paths.has(path))) throw new Error('Proposal branch contains different projected files')
+          }
+          return proposal(destination, revision, previousRevision)
+        }
         await git.commit('Publish DRYRAG revision ' + revision)
         try {
           // A regular push cannot replace a competing commit on the target.
@@ -463,8 +459,12 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
     const current = replica
     replica = null
     if (current.onExit) process.off('exit', current.onExit)
-    await current.storage.dispose()
-    if (current.temporary) await rm(current.dir, { recursive: true, force: true })
+    try {
+      await current.storage.dispose()
+    } finally {
+      if (current.temporary) await rm(current.dir, { recursive: true, force: true })
+      await current.releaseCache?.()
+    }
   }
 
   return { publish, reconcile, read, list, close, ...(octokit?.rest?.pulls?.get && { checkProposal }) }

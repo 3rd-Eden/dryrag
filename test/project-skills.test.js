@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { simpleGit } from 'simple-git'
+import { createDryrag } from 'dryrag'
 import { diskPlugin } from 'dryrag/disk'
 import { gitPlugin } from 'dryrag/git'
 import { openProjectSkills } from 'dryrag/examples/project-skills'
@@ -23,7 +24,8 @@ test('agents find a package by its stored reference and refresh the selected che
   const manifest = { name: '@tools/rivet', version: '1.2.0', description: 'Host extensions.', exports: './index.js' }
   const setup = 'const host = new Rivet()'
   await writeFile(join(rivet, 'package.json'), JSON.stringify(manifest))
-  await writeFile(join(rivet, 'README.md'), '# Rivet\n\n## Usage\n\n```js\n' + setup + '\n```\n')
+  const snippet = ['~~~js', setup, '~~~'].join('\r\n')
+  await writeFile(join(rivet, 'README.md'), '# Rivet\r\n\r\n## Usage\r\n\r\n' + snippet + '\r\n')
   await mkdir(join(rivet, 'engine'))
   await writeFile(join(rivet, 'index.js'), "export { Rivet } from './engine/host.js'")
   await writeFile(join(rivet, 'engine/host.js'), 'export class Rivet {}')
@@ -44,7 +46,7 @@ test('agents find a package by its stored reference and refresh the selected che
     for (const key of packages) assert.equal((await writer.resolve({ ...request, key })).action, 'created')
     first = await writer.read(ref)
     assert.match(first.files['SKILL.md'], /name: "tools-rivet"/)
-    assert.ok(first.files['SKILL.md'].includes(setup))
+    assert.ok(first.files['SKILL.md'].includes(snippet))
     assert.ok(!JSON.stringify([first.description, first.passages.map(p => p.label)]).includes(query.intent))
   } finally { await writer.close() }
 
@@ -498,10 +500,11 @@ test('strips Git credentials, tracks explicit dist entrypoints, and resolves too
       name: '@acme/dist-sdk',
       version: '1.0.0',
       repository: 'git+https://oauth2:ghp_secret999@github.com/acme/dist-sdk.git',
-      exports: './dist/api.js'
+      exports: { '.': './dist/api.js', './helpers/*': './dist/helpers/*.js' }
     }),
     'README.md': '# Dist SDK\n\nCompiled client runtime.\n',
     'dist/api.js': 'export function createSession() { return "v1" }\n',
+    'dist/helpers/client/test.js': 'export function makeTestSession() {}\n',
     'dist/unreferenced.bundle.js': 'export const internalBundle = 1\n'
   })
 
@@ -575,6 +578,7 @@ test('strips Git credentials, tracks explicit dist entrypoints, and resolves too
     const distSkill = await library.read({ scope, id: '@acme/dist-sdk' })
     assert.equal(distSkill.source.repository, 'https://github.com/acme/dist-sdk')
     assert.ok(distSkill.source.paths.includes('dist/api.js'), 'explicit ./dist/api.js target must be tracked')
+    assert.ok(distSkill.source.paths.includes('dist/helpers/client/test.js'), 'Node export patterns cover nested public helpers')
     assert.equal(distSkill.source.paths.includes('dist/unreferenced.bundle.js'), false, 'undeclared dist files remain excluded')
     assert.match(distSkill.files['SKILL.md'], /`createSession`/)
 
@@ -598,6 +602,27 @@ test('strips Git credentials, tracks explicit dist entrypoints, and resolves too
     assert.equal(iniSkill.source.version, '2.5.0')
     assert.equal(iniSkill.source.releaseLine, '2.5')
     assert.equal(iniSkill.source.repository, 'https://github.com/acme/legacy-ini-pkg')
+
+    const writer = await createDryrag({ validate() {}, plugins: async host => {
+      host.use(diskPlugin, { directory: storeDir })
+    } })
+    try {
+      const ref = { scope: 'upgrade', id: '@acme/dist-sdk' }
+      const old = await writer.cas({ ...ref, expected: null, artifact: {
+        kind: 'skill', catalog: request.catalog, description: 'Compiled client runtime.',
+        files: { 'SKILL.md': '# Dist SDK' },
+        source: { package: ref.id, repository: 'git+https://github.com/acme/dist-sdk.git',
+          directory: '.', releaseLine: '1.0', fingerprint: 'old-format' }
+      } })
+      assert.equal((await library.check(ref)).state, 'stale')
+      const refreshed = await library.resolve({ ...request, scope: ref.scope, key: ref.id })
+      assert.equal(refreshed.action, 'revised')
+      assert.equal(refreshed.artifact.parentRevision, old.artifact.revision)
+      assert.equal(refreshed.artifact.source.repository, distSkill.source.repository)
+      assert.equal((await library.check(ref)).state, 'fresh')
+    } finally {
+      await writer.close()
+    }
   } finally {
     await library.close()
   }

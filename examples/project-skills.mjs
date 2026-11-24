@@ -3,6 +3,8 @@ import { readFile, realpath } from 'node:fs/promises'
 import { basename, extname, join, matchesGlob } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseIni } from 'ini'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { toString as nodeText } from 'mdast-util-to-string'
 import micromatch from 'micromatch'
 import { parse as parseVersion } from 'semver'
 import { simpleGit } from 'simple-git'
@@ -452,7 +454,7 @@ async function packageInventory(directory, git, commit) {
   }
 
   for (const [path, pkg, owner, imports] of ecosystemEntries) {
-    if (!result.has(pkg.name)) register(path, pkg, owner, imports)
+    register(path, pkg, owner, imports)
   }
 
   if (!result.size && deferredEcosystem) {
@@ -523,12 +525,13 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
     ...(api.lib?.path ? [api.lib.path] : []),
     ...(api.bins ?? []).map(b => b.path).filter(Boolean)
   ]
-  const declaredTargets = [
-    ...explicitTargets,
-    ...(manifest.entryTargets ?? [])
-  ]
+  // Node replaces each star in an export target with the same subpath, including slashes.
+  const exportPatterns = ecosystem === 'javascript' ? explicitTargets.filter(target => target.includes('*')).map(target => {
+    const [prefix, ...parts] = target.split('*').map(part => RegExp.escape(part))
+    return new RegExp('^' + prefix + '(.+)' + parts.join('\\1') + '$', 'u')
+  }) : []
   const targets = [
-    ...declaredTargets,
+    ...(manifest.entryTargets ?? []),
     'openapi.yaml', 'openapi.yml', 'openapi.json', 'swagger.yaml', 'swagger.yml', 'swagger.json',
     'asyncapi.yaml', 'asyncapi.yml', 'asyncapi.json', 'schema.graphql', 'schema.graphqls',
     'action.yml', 'action.yaml',
@@ -559,7 +562,7 @@ async function inspectPackage({ git, commit, prefix, directory, manifest, exclud
       /\.(?:test|spec|stories)\.[^/]+$/i.test(filePath) || /^(?:conftest|setup)\.py$/i.test(basename(filePath))
     // Explicitly declared manifest targets (such as ./dist/api.js) take precedence
     // over generated-directory exclusions so public API changes invalidate freshness.
-    const explicitEntry = !isTest && explicitTargets.some(pattern => matchesGlob(filePath, pattern))
+    const explicitEntry = explicitTargets.includes(filePath) || exportPatterns.some(pattern => pattern.test(filePath))
     if (!explicitEntry && /(?:^|\/)(?:vendor|target|dist|build|out|coverage|__pycache__|venv|site-packages|Pods|DerivedData)(\/|$)/.test(filePath)) continue
     const entrypoint = explicitEntry || (!isTest && (targets.some(pattern => matchesGlob(filePath, pattern)) || /\.proto$/i.test(filePath)))
     const docGuide = !readme && !isTest && (
@@ -683,51 +686,41 @@ function parseDocOutline(path, content) {
     } catch { /* non-YAML thematic break */ }
   }
   const body = stripFrontmatter(content)
-  const lines = body.split(/\r?\n/)
+  const blocks = []
+  if (/\.(?:md|mdx|markdown)$/i.test(path)) {
+    for (const node of fromMarkdown(body).children) {
+      const start = node.position.start.offset
+      const end = node.position.end.offset
+      if (node.type === 'heading' && node.depth <= 4) {
+        blocks.push({ level: node.depth, text: nodeText(node), start, end })
+      } else if (node.type === 'code') {
+        blocks.push({ start, end, code: true })
+      }
+    }
+  } else {
+    // Underlined titles identify evidence sections in plain-text and RST guides.
+    for (const match of body.matchAll(/^([^\r\n]+)\r?\n([=\-~^])\2{2,}[ \t]*\r?$/gm)) {
+      blocks.push({ level: match[2] === '=' ? 1 : 2, text: match[1], start: match.index, end: match.index + match[0].length })
+    }
+  }
   let title = fmTitle
   const topics = []
   const sections = []
-  let current = { heading: 'Overview', lines: [] }
-  let inFence = false
-
-  const cleanHeading = value => value
-    .replace(/<[^>]+>/g, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+/gu, '')
-    .trim()
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (/^`{3,}/.test(line.trim())) {
-      inFence = !inFence
-      current.lines.push(line)
+  let section = { heading: 'Overview', snippets: [] }
+  let start = 0
+  for (const block of blocks) {
+    if (block.code) {
+      section.snippets.push({ quote: body.slice(block.start, block.end), index: block.start - start })
       continue
     }
-    if (!inFence) {
-      const mdHeading = /^(#{1,4})\s+(.+?)\s*#*\s*$/.exec(line)
-      if (mdHeading) {
-        const level = mdHeading[1].length
-        const headingText = cleanHeading(mdHeading[2])
-        if (level === 1 && !title) title = headingText
-        else if (level <= 3 && headingText) topics.push(headingText)
-        if (current.lines.length) sections.push({ heading: current.heading, body: current.lines.join('\n') })
-        current = { heading: headingText || 'Overview', lines: [] }
-        continue
-      }
-      const next = lines[i + 1]
-      if (line.trim() && next && /^([=\-~^])\1{2,}\s*$/.test(next.trim()) && next.trim().length >= line.trim().length - 2) {
-        const headingText = cleanHeading(line)
-        if (next.trim()[0] === '=' && !title) title = headingText
-        else if (headingText) topics.push(headingText)
-        if (current.lines.length) sections.push({ heading: current.heading, body: current.lines.join('\n') })
-        current = { heading: headingText || 'Overview', lines: [] }
-        i++
-        continue
-      }
-    }
-    current.lines.push(line)
+    if (block.start > start) sections.push({ ...section, body: body.slice(start, block.start) })
+    const heading = block.text.replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\s]+/gu, '').trim() || 'Overview'
+    if (block.level === 1 && !title) title = heading
+    else if (block.level <= 3) topics.push(heading)
+    section = { heading, snippets: [] }
+    start = block.end
   }
-  if (current.lines.length) sections.push({ heading: current.heading, body: current.lines.join('\n') })
+  if (body.length > start) sections.push({ ...section, body: body.slice(start) })
   return { title, topics: [...new Set(topics)].slice(0, 5), sections }
 }
 
@@ -818,9 +811,7 @@ function buildDeterministicSections(selected, references, primary) {
   let totalSteps = 0
   for (const sec of ranked) {
     if (totalSteps >= 5) break
-    const mdBlocks = [...sec.body.matchAll(/^(`{3,})[^\n]*\n[\s\S]+?^\1[ \t]*$/gm)]
-      .map(match => ({ quote: match[0], index: match.index }))
-      .filter(item => item.quote.length <= 1200)
+    const mdBlocks = sec.snippets.filter(item => item.quote.length <= 1200)
     const rstBlocks = !mdBlocks.length && /\.rst$/i.test(primary.path)
       ? extractRstCodeBlocks(sec.body).map(b => ({ quote: b.quote, index: sec.body.indexOf(b.quote), rst: true }))
       : []
@@ -940,7 +931,7 @@ async function writePackageSkill(snapshot, previous, reason, generateJson) {
       prompt: JSON.stringify({
         package: api, ecosystem, entries: snapshot.imports, publicSymbols: entrySymbols,
         references: referenceOutline.map(({ path, label, detail }) => ({ path, summary: label + detail })),
-        reason, previousSkill: previous?.files['SKILL.md']?.slice(0, 3000),
+        reason, previousSkill: previous?.files['SKILL.md'] && stripFrontmatter(previous.files['SKILL.md']).slice(0, 3000),
         evidence: Object.fromEntries(evidenceBlocks)
       }),
       schema
@@ -1067,9 +1058,13 @@ export async function openProjectSkills({ repositories = [], storeDir, generateJ
       const member = (await packages.get(artifact.id)?.())?.get(artifact.id)
       if (artifact.catalog !== catalog || !member) return { state: 'unknown', reason: 'Supply the source checkout for this package' }
       const { source } = await inspectPackage(member)
-      if (artifact.source?.repository !== source.repository || source.package !== artifact.id) {
+      const recorded = artifact.source
+      // Older skills stored the manifest URL verbatim or the absolute package directory.
+      const sameLegacyCheckout = recorded && !recorded.ecosystem && recorded.repository === member.directory
+      if ((normalizeRepository(recorded?.repository) !== source.repository && !sameLegacyCheckout) || source.package !== artifact.id) {
         return { state: 'unknown', reason: 'The package source does not match the recorded repository' }
       }
+      if (recorded.repository !== source.repository) return { state: 'stale', reason: 'Update package source provenance' }
       if (source.directory !== artifact.source.directory) return { state: 'stale', reason: 'Package source directory changed' }
       if (source.releaseLine !== artifact.source.releaseLine) return { state: 'stale', reason: 'Major or minor release changed' }
       if (source.fingerprint !== artifact.source.fingerprint) return { state: 'stale', reason: 'Package API, documentation or usage changed' }
