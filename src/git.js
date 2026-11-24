@@ -1,5 +1,5 @@
 import { existsSync, rmSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -14,9 +14,11 @@ const name = z.string().trim().min(1)
 const identity = z.object({ scope: name, id: name, revision: z.uuid().optional() })
 const observed = z.object({ id: name, revision: z.uuid() })
 const toPath = key => key.replaceAll(':', '/')
+const projectionKey = path => 'dryrag:projections:' + digest(path.toLowerCase())
+const readCacheMarker = join('.git', 'dryrag-read-cache.json')
 
 function validateProjectedPath(path) {
-  if (typeof path !== 'string' || !path || path.startsWith('/') || path.endsWith('/') || /[\0\r\n\\]/.test(path)) {
+  if (typeof path !== 'string' || !path || path.startsWith('/') || path.endsWith('/') || path.startsWith(':') || /[\0\r\n\\]/.test(path)) {
     throw new Error('Invalid projected repository path: ' + path)
   }
   const segments = path.split('/')
@@ -68,12 +70,25 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
     return new Map([...result.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   }
 
-  async function checkProjectedPaths(git, nextFiles, ownedPaths) {
-    const owned = new Set(ownedPaths)
+  async function resolveOwnedPaths(storage, allowedOwners, candidatePaths) {
+    const verified = new Set()
+    for (const path of candidatePaths) {
+      const claim = await storage.getItem(projectionKey(path))
+      if (!claim || allowedOwners.has(JSON.stringify([claim.scope, claim.id]))) verified.add(path)
+    }
+    return verified
+  }
+
+  async function checkProjectedPaths(git, storage, scope, ownerId, nextFiles, allowedOwners, candidateOwnedPaths) {
+    const owned = await resolveOwnedPaths(storage, allowedOwners, candidateOwnedPaths)
     if (nextFiles.size) {
       const tracked = (await git.raw(['ls-files', '-z'])).split('\0').filter(Boolean)
-      const occupied = new Set(tracked.filter(path => !owned.has(path)).map(path => path.toLowerCase()))
+      const occupied = new Set(tracked.filter(path => !path.startsWith('dryrag/') && !owned.has(path)).map(path => path.toLowerCase()))
       for (const path of nextFiles.keys()) {
+        const existingClaim = await storage.getItem(projectionKey(path))
+        if (existingClaim && !allowedOwners.has(JSON.stringify([existingClaim.scope, existingClaim.id]))) {
+          throw new Error('Projected path conflicts with an existing path on the target branch: ' + path)
+        }
         const lower = path.toLowerCase()
         const parts = lower.split('/')
         const parentConflict = parts.slice(0, -1).some((_, i) => occupied.has(parts.slice(0, i + 1).join('/')))
@@ -90,8 +105,13 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
         occupied.add(lower)
       }
     }
-    const remove = [...owned].filter(path => !nextFiles.has(path)).sort()
-    return { files: [...nextFiles.entries()], remove, projected: [...nextFiles.keys()] }
+    const nextLower = new Set([...nextFiles.keys()].map(path => path.toLowerCase()))
+    const claims = [...nextFiles.keys()].map(path => [projectionKey(path), { scope, id: ownerId, path }])
+    const obsolete = [...owned].filter(path => !nextFiles.has(path)).sort()
+    const remove = obsolete.flatMap(path => nextLower.has(path.toLowerCase())
+      ? [path]
+      : [path, toPath(projectionKey(path))])
+    return { files: [...nextFiles.entries()], claims, remove, projected: [...nextFiles.keys()] }
   }
   const targetRef = 'refs/heads/' + branch
   let replica = null
@@ -125,26 +145,41 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
         const temporary = directory === undefined
         const dir = temporary ? await mkdtemp(join(tmpdir(), 'dryrag-git-read-')) : directory
         let onExit
+        let createdEmpty = temporary
         if (temporary) {
           onExit = () => rmSync(dir, { recursive: true, force: true })
           process.once('exit', onExit)
         }
         try {
-          if (!temporary) await mkdir(dir, { recursive: true })
-          const git = simpleGit(dir, { allowConfig: ['core.symlinks'] })
           let initialized = false
-          if (!temporary && existsSync(join(dir, '.git'))) {
-            try {
-              await git.revparse(['--verify', 'HEAD'])
-              initialized = true
-            } catch {
-              await rm(dir, { recursive: true, force: true })
+          if (!temporary) {
+            if (existsSync(dir)) {
+              const entries = await readdir(dir)
+              if (entries.length > 0) {
+                let marker = null
+                try {
+                  marker = JSON.parse(await readFile(join(dir, readCacheMarker), 'utf8'))
+                } catch { /* missing or unreadable cache marker */ }
+                if (marker?.version !== 1 || marker.remote !== remote || marker.branch !== branch) {
+                  throw new Error('Refusing to use unrecognized Git read cache directory: ' + dir)
+                }
+                initialized = true
+              } else {
+                createdEmpty = true
+              }
+            } else {
               await mkdir(dir, { recursive: true })
+              createdEmpty = true
             }
           }
+          const git = simpleGit(dir, { allowConfig: ['core.symlinks'] })
           if (!initialized) {
             await git.clone(remote, '.', ['--depth=1', '--single-branch', '--branch', branch, '--no-tags', '--config', 'core.symlinks=false'])
+            if (!temporary) {
+              await writeFile(join(dir, readCacheMarker), JSON.stringify({ version: 1, remote, branch }))
+            }
           } else {
+            await git.revparse(['--verify', 'HEAD'])
             await git.raw(['-c', 'core.symlinks=false', 'reset', '--hard', 'HEAD'])
             await git.clean('fdx')
           }
@@ -155,6 +190,8 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
         } catch (error) {
           if (temporary) {
             process.off('exit', onExit)
+            await rm(dir, { recursive: true, force: true })
+          } else if (createdEmpty) {
             await rm(dir, { recursive: true, force: true })
           }
           throw error
@@ -292,25 +329,25 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
             if (!isDeepStrictEqual(existing, value)) throw new Error('Proposal branch contains a different revision')
           }
           for (const [path, content] of files) {
-            if ((await git.raw(['ls-tree', '-z', 'FETCH_HEAD', '--', path])) === '' ||
+            if ((await git.raw(['--literal-pathspecs', 'ls-tree', '-z', 'FETCH_HEAD', '--', path])) === '' ||
                 await git.show(['FETCH_HEAD:' + path]) !== content) {
               throw new Error('Proposal branch contains different projected files')
             }
           }
-          if (remove.length && (await git.raw(['ls-tree', '-z', 'FETCH_HEAD', '--', ...remove])) !== '') {
+          if (remove.length && (await git.raw(['--literal-pathspecs', 'ls-tree', '-z', 'FETCH_HEAD', '--', ...remove])) !== '') {
             throw new Error('Proposal branch retains removed projected files')
           }
           return proposal(destination, revision, previousRevision)
         }
         const base = (await git.revparse('HEAD')).trim()
-        if (remove.length) await git.rm(['-f', '--ignore-unmatch', '--', ...remove])
+        if (remove.length) await git.raw(['--literal-pathspecs', 'rm', '-f', '--ignore-unmatch', '--', ...remove])
         for (const [key, value] of changes) await storage.setItem(key, value)
         for (const [path, content] of files) {
           const target = join(workDir, ...path.split('/'))
           await mkdir(dirname(target), { recursive: true })
           await writeFile(target, content)
         }
-        await git.add(['-f', '--', ...changes.map(([key]) => toPath(key)), ...files.map(([path]) => path)])
+        await git.raw(['--literal-pathspecs', 'add', '-f', '--', ...changes.map(([key]) => toPath(key)), ...files.map(([path]) => path)])
         await git.commit('Publish DRYRAG revision ' + revision)
         try {
           // A regular push cannot replace a competing commit on the target.
@@ -344,9 +381,12 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
       if (stored || current?.alias || (current?.revision ?? null) !== expected) {
         return { done: { status: 'conflict', revision: current?.revision ?? null } }
       }
-      const { files, remove, projected } = await checkProjectedPaths(git, nextFiles, current?.projected ?? [])
+      const allowedOwners = new Set([JSON.stringify([scope, id])])
+      const { files, claims, remove, projected } = await checkProjectedPaths(
+        git, storage, scope, id, nextFiles, allowedOwners, current?.projected ?? []
+      )
       const nextHead = projected.length ? { ...head, projected } : head
-      return { changes: [[bytes, artifact], [key, nextHead]], files, remove, previousRevision: expected }
+      return { changes: [[bytes, artifact], [key, nextHead], ...claims], files, remove, previousRevision: expected }
     })
   }
 
@@ -378,12 +418,18 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
       if (loser.alias && !merged) return { done: { status: 'published', revision: winner.revision } }
       const { projected: loserProjected = [], ...loserBase } = loser
       const changes = [[loserKey, { ...loserBase, alias: winner.id }]]
+      const allowedOwners = new Set([
+        JSON.stringify([scope, canonical.id]),
+        JSON.stringify([scope, duplicate.id])
+      ])
       if (merged) {
         if (winner.kind !== merged.kind || winner.catalog !== merged.catalog) throw new Error('Incompatible merged artifact')
         const owned = [...(winner.projected ?? []), ...loserProjected]
-        const { files, remove, projected } = await checkProjectedPaths(git, nextFiles, owned)
+        const { files, claims, remove, projected } = await checkProjectedPaths(
+          git, storage, scope, canonical.id, nextFiles, allowedOwners, owned
+        )
         const nextWinner = projected.length ? { ...merged, projected } : merged
-        changes.push([bytes, artifact], [headKey(scope, winner.id), nextWinner])
+        changes.push([bytes, artifact], [headKey(scope, winner.id), nextWinner], ...claims)
         return { changes, files, remove, previousRevision: winner.revision }
       }
       if (mode === 'pull-request') {
@@ -392,7 +438,12 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
         changes.push([headKey(scope, winner.id), { ...winner, lastAlias: { id: loser.id, revision: loser.revision } }])
       }
       const winnerOwned = new Set(winner.projected ?? [])
-      const remove = loserProjected.filter(path => !winnerOwned.has(path)).sort()
+      const winnerOwnedLower = new Set((winner.projected ?? []).map(path => path.toLowerCase()))
+      const verifiedLoser = await resolveOwnedPaths(storage, new Set([JSON.stringify([scope, duplicate.id])]), loserProjected)
+      const obsolete = [...verifiedLoser].filter(path => !winnerOwned.has(path)).sort()
+      const remove = obsolete.flatMap(path => winnerOwnedLower.has(path.toLowerCase())
+        ? [path]
+        : [path, toPath(projectionKey(path))])
       return { changes, remove, previousRevision: winner.revision }
     })
   }

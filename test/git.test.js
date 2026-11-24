@@ -395,4 +395,101 @@ test('project maps readable skill directories into commits and PRs, cleans stale
   assert.deepEqual(await publisher.read({ scope, id: dup.id }), v2)
 })
 
+test('read cache preserves unrecognized checkouts, PR merges reject shared projection claims, and cleanup uses literal pathspecs', async t => {
+  const { remote, checkout, git } = await fixture(t)
+
+  // 1. Pointing directory at an existing checkout with untracked work refuses without deleting local files.
+  const notePath = join(checkout, 'untracked-note.txt')
+  await writeFile(notePath, 'do not delete')
+  const unsafeReader = createGitPublisher({ remote, directory: checkout })
+  t.after(() => unsafeReader.close())
+  await assert.rejects(unsafeReader.list({ scope: 'engineering' }), /Refusing to use unrecognized Git read cache directory/)
+  assert.equal(await readFile(notePath, 'utf8'), 'do not delete')
+
+  // A cache created for one branch is also rejected when opened for another branch.
+  const validCache = await mkdtemp(join(tmpdir(), 'dryrag-owned-cache-'))
+  t.after(() => rm(validCache, { recursive: true, force: true }))
+  const ownedReader = createGitPublisher({ remote, directory: validCache })
+  assert.deepEqual(await ownedReader.list({ scope: 'engineering' }), [])
+  await ownedReader.close()
+  const mismatchedReader = createGitPublisher({ remote, branch: 'other', directory: validCache })
+  t.after(() => mismatchedReader.close())
+  await assert.rejects(mismatchedReader.list({ scope: 'engineering' }), /Refusing to use unrecognized Git read cache directory/)
+
+  // 2. Two PR proposals projecting identical bytes to the same file conflict on merge via per-path ownership claims.
+  const prs = new Map()
+  let nextPr = 1
+  const pulls = {
+    async list({ head }) {
+      const branchName = head.split(':')[1]
+      return { data: prs.has(branchName) ? [prs.get(branchName)] : [] }
+    },
+    async create({ head }) {
+      const pr = { number: nextPr++, state: 'open', head }
+      prs.set(head, pr)
+      return { data: pr }
+    }
+  }
+  const prPublisher = createGitPublisher({
+    remote, mode: 'pull-request', octokit: { rest: { pulls } }, owner: 'org', repo: 'skills',
+    project: () => ({ 'shared/guide.md': '# Identical bytes\n' })
+  })
+  t.after(() => prPublisher.close())
+  const propA = await prPublisher.publish({
+    artifact: { scope: 'engineering', kind: 'skill', id: 'alpha', revision: randomUUID(), description: 'Alpha', files: { 'SKILL.md': 'a' } },
+    expected: null
+  })
+  const propB = await prPublisher.publish({
+    artifact: { scope: 'engineering', kind: 'skill', id: 'beta', revision: randomUUID(), description: 'Beta', files: { 'SKILL.md': 'b' } },
+    expected: null
+  })
+  assert.equal(propA.status, 'proposed')
+  assert.equal(propB.status, 'proposed')
+  const [branchA, branchB] = [...prs.keys()]
+
+  const mergeDir = await mkdtemp(join(tmpdir(), 'dryrag-merge-check-'))
+  t.after(() => rm(mergeDir, { recursive: true, force: true }))
+  await simpleGit().clone(remote, mergeDir)
+  const mergeGit = simpleGit(mergeDir)
+  await mergeGit.fetch('origin', branchA)
+  await mergeGit.merge(['FETCH_HEAD'])
+  await mergeGit.push('origin', 'main')
+
+  await mergeGit.fetch('origin', branchB)
+  await assert.rejects(mergeGit.merge(['FETCH_HEAD']), /CONFLICT|Merge conflict/i)
+  await mergeGit.merge(['--abort'])
+
+  // 3. Literal pathspecs prevent wildcard filenames from deleting sibling files on revision cleanup, and magic pathspecs are rejected.
+  const magicPublisher = createGitPublisher({ remote, project: () => ({ ':!shared/guide.md': 'bad' }) })
+  t.after(() => magicPublisher.close())
+  await assert.rejects(magicPublisher.publish({
+    artifact: { scope: 'engineering', kind: 'skill', id: 'magic', revision: randomUUID(), description: 'Magic', files: { 'SKILL.md': 'x' } },
+    expected: null
+  }), /Invalid projected repository path/)
+
+  const literalPublisher = createGitPublisher({
+    remote,
+    project: item => item.files
+  })
+  t.after(() => literalPublisher.close())
+  const globV1 = {
+    scope: 'engineering', kind: 'skill', id: 'glob-test', revision: randomUUID(), description: 'Literal pathspec test',
+    files: {
+      'skills/glob/keep.md': 'stay\n',
+      'skills/glob/[v1].md': 'brackets\n',
+      'skills/glob/*.md': 'star\n'
+    }
+  }
+  assert.equal((await literalPublisher.publish({ artifact: globV1, expected: null })).status, 'published')
+  const globV2 = {
+    ...globV1, revision: randomUUID(),
+    files: { 'skills/glob/keep.md': 'stay\n' }
+  }
+  assert.equal((await literalPublisher.publish({ artifact: globV2, expected: globV1.revision })).status, 'published')
+  await mergeGit.pull('origin', 'main', ['--ff-only'])
+  assert.equal(await readFile(join(mergeDir, 'skills/glob/keep.md'), 'utf8'), 'stay\n')
+  await assert.rejects(readFile(join(mergeDir, 'skills/glob/[v1].md'), 'utf8'), { code: 'ENOENT' })
+  await assert.rejects(readFile(join(mergeDir, 'skills/glob/*.md'), 'utf8'), { code: 'ENOENT' })
+})
+
 
