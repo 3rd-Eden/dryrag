@@ -345,9 +345,15 @@ export function createGitPublisher({ remote, branch = 'main', mode = 'direct', d
           return proposal(destination, revision, previousRevision)
         }
         await git.commit('Publish DRYRAG revision ' + revision)
+        const push = ['push']
+        if (mode === 'direct') {
+          // Reject any move of the observed target, including a rewind that a
+          // normal fast-forward push would accept. Keep the update fast-forward.
+          if ((await git.revparse(['HEAD^'])).trim() !== base) throw new Error('Publication commit changed its observed base')
+          push.push('--force-with-lease=' + ref + ':' + base)
+        }
         try {
-          // A regular push cannot replace a competing commit on the target.
-          await git.raw(['push', 'origin', 'HEAD:' + ref])
+          await git.raw([...push, 'origin', 'HEAD:' + ref])
         } catch (error) {
           const remoteTip = (await git.listRemote(['--heads', 'origin', ref])).trim().split(/\s+/)[0]
           if (attempt === 3 || !remoteTip || (mode === 'direct' && remoteTip === base)) throw error

@@ -2,6 +2,20 @@
 
 Find, reuse, and revise artifacts across agent runs. The repository includes two executable benchmarks for the artifact lifecycle. The separate retrieval gate measures whether a general-purpose judge selects the right artifact.
 
+## Install
+
+Install DRYRAG in a Node.js 26 project and import it from an ES module.
+
+```sh
+npm install dryrag
+```
+
+For the disk storage example below, also install its two dependencies.
+
+```sh
+npm install 'unstorage@^2.0.0-beta.0' proper-lockfile
+```
+
 ## Load plugins
 
 Pass native Avvio plugins to `createDryrag` and await startup. Use `host.use(plugin, options)` for a plugin that needs configuration. A host can mix bundled integrations and plugins from npm.
@@ -127,7 +141,6 @@ The skill records its original `createdAt`, the current revision's `generatedAt`
 
 ## Use the artifact library
 
-To try this checkout in another project, run `npm pack` here and install the resulting tarball in the host. For local storage, also install `unstorage` and `proper-lockfile`. The same API accepts an existing Unstorage driver, a shared coordinator and a host model.
 
 ```js
 import { createDryrag } from 'dryrag'

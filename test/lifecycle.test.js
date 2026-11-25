@@ -202,6 +202,39 @@ test('CAS accepts the current merged revision even if its proposal receipt still
   assert.notEqual(next.revision, first.revision)
 })
 
+test('publication recovery preserves a merged revision after the target moves on', async () => {
+  const history = new Map()
+  let published = null
+  let proposed
+  const publisher = {
+    read: ({ revision }) => revision ? history.get(revision) ?? null : published,
+    list: () => published ? [published] : [],
+    publish({ artifact, expected }) {
+      if ((published?.revision ?? null) !== expected) return { status: 'conflict', revision: published.revision }
+      proposed = artifact
+      return { status: 'proposed', revision: artifact.revision }
+    }
+  }
+  const library = memory({ publisher })
+  for (const id of ['resumed', 'replaced']) {
+    published = null
+    const address = { ...identity, id }
+    const put = expected => library.cas({ ...address, expected, artifact: content })
+    const first = await put(null)
+    history.set(proposed.revision, proposed)
+    published = { ...proposed, revision: crypto.randomUUID(), parentRevision: proposed.revision }
+    history.set(published.revision, published)
+    const work = { ...address, revision: first.revision }
+    if (id === 'resumed') {
+      assert.deepEqual(await library.resume(work), { status: 'published', revision: first.revision })
+      assert.equal((await library.search({ scope: address.scope, key: id })).match.revision, published.revision)
+    } else {
+      assert.equal((await put(published.revision)).status, 'proposed')
+    }
+    assert.deepEqual(await library.work(work), { status: 'published', revision: first.revision })
+  }
+})
+
 test('a nontransactional store keeps both heads intact if a combined merge is requested', async () => {
   const library = memory()
   const [canonical, duplicate] = await Promise.all(['today', 'daily'].map(async id =>

@@ -1,6 +1,26 @@
-# Verify a retrieval release
+# Public release checklist
 
-From the source checkout on Node.js 26, run `npm test` and `npm run test:packed`. Then run all four labeled suites with the judge and ranking profile you intend to deploy. For example, with a local chat completions server that supports structured output:
+## Version 0.1.0
+
+The public npm registry already contains `dryrag@0.0.0`. Use version 0.1.0 for the first release of this implementation. The package declares Node.js 26 or later and uses ESM.
+
+- [x] **Package and installation.** Include the declared MIT license. Install the tarball in a clean application and run a capability search with only the core dependencies.
+- [x] **Pull request CI.** Run the source suite, json-render benchmark, repository skill benchmark and installed consumer tests on Node 26. The consumer installs its own storage driver and exercises the Git and MCP integrations.
+- [x] **Storage and publication.** Cover claims across processes, etcd failover, Git branch changes during publication, and recovery after a merged proposal. Check that work history and search agree with the published revision.
+- [x] **Examples and package API.** Cover skill creation, content search, freshness, revision and reuse. Check public package exports against the generated skill, and check the MCP initialization response against the package version.
+- [x] **Local retrieval quality.** With Transformers.js 4.3.2 and the direct Qwen3.5-9B profile, all 136 frozen cases passed. The judge kept all 72 previously correct matches and inspected all three required passages. The run used 481 local model calls.
+- [ ] **Publish the approved artifact.** From the release commit, run `npm pack` and `npm publish --dry-run ./dryrag-0.1.0.tgz`. After maintainer approval, publish that same tarball, tag the commit, and install `dryrag@0.1.0` from the registry in a new application.
+
+### Follow-up work
+
+- [ ] **Blocked Node export subpaths.** Verify that a null export which overrides a wildcard also excludes the corresponding file from public entry-point evidence. Cover the blocked path and a public sibling in the same package.
+- [ ] **Hosted search quality.** Run each advertised reference profile against the four labeled suites below. The OpenAI Decisions and Jev selectors currently choose from candidate summaries. To qualify either for the workflow gate, first supply passage inspection and verify all three required reads. Record the SDK, provider model ID, failed cases, latency and cost.
+- [ ] **Deployment queries.** Add independently labeled searches from a deploying team's package and UI catalog. Include names absent from the query, ambiguous goals and true misses. Run the deployment suite against the same model and profile as the frozen suites.
+- [ ] **Memory use across scopes.** Measure a long-lived library searching many scopes in `src/library.js`. Record retained heap after inactive scopes accumulate. If a deployment needs a bound, verify that evicting a scope preserves results and pinned reads when the index is rebuilt.
+
+## Verify a retrieval release
+
+From the source checkout on Node.js 26, run `npm test` and `npm run test:packed`. Pull request CI uses deterministic generators. The live release check runs all four labeled suites with one judge and ranking profile. Set `DRYRAG_LOCAL_MODEL` for a local judge or `DRYRAG_MODEL` for OpenAI or Jev. For a local chat completions server that supports structured output, run the following command.
 
 ```sh
 DRYRAG_JUDGE=local-intent DRYRAG_PROFILE=direct \

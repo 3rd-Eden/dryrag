@@ -500,7 +500,7 @@ test('strips Git credentials, tracks explicit dist entrypoints, and resolves too
       name: '@acme/dist-sdk',
       version: '1.0.0',
       repository: 'git+https://oauth2:ghp_secret999@github.com/acme/dist-sdk.git',
-      exports: { '.': './dist/api.js', './helpers/*': './dist/helpers/*.js' }
+      exports: { '.': './dist/api.js', './helpers/*': './dist/helpers/*.js', './internal-endpoint': null }
     }),
     'README.md': '# Dist SDK\n\nCompiled client runtime.\n',
     'dist/api.js': 'export function createSession() { return "v1" }\n',
@@ -580,6 +580,8 @@ test('strips Git credentials, tracks explicit dist entrypoints, and resolves too
     assert.ok(distSkill.source.paths.includes('dist/api.js'), 'explicit ./dist/api.js target must be tracked')
     assert.ok(distSkill.source.paths.includes('dist/helpers/client/test.js'), 'Node export patterns cover nested public helpers')
     assert.equal(distSkill.source.paths.includes('dist/unreferenced.bundle.js'), false, 'undeclared dist files remain excluded')
+    assert.ok(!distSkill.entries.includes('@acme/dist-sdk/internal-endpoint'), 'null exports block a subpath')
+    assert.doesNotMatch(distSkill.files['SKILL.md'], /@acme\/dist-sdk\/internal-endpoint/)
     assert.match(distSkill.files['SKILL.md'], /`createSession`/)
 
     // Mutate exported function in ./dist/api.js at the same package version -> must report stale and revise

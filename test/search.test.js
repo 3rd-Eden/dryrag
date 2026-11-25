@@ -36,6 +36,17 @@ test('lexical discovery includes named entries and excludes other scopes', async
   assert.equal((await host.search({ ...request, intent: 'unrelatedword' })).action, 'needs-context')
 })
 
+test('remaining candidates cannot change the retrieval snapshot', async () => {
+  const snapshot = await createRetrieval(artifacts)
+  const exact = { scope: 'travel', key: 'service' }
+  const [candidate] = snapshot.remaining({ ...exact, limit: 1 })
+  candidate.revision = 'changed'
+  candidate.entries.push('differentEntry')
+  const [stored] = (await snapshot.retrieve(exact)).candidates
+  assert.equal(stored.revision, base.revision)
+  assert.deepEqual(stored.entries, ['withdrawBooking'])
+})
+
 test('rejecting a shortlist cannot turn an incomplete search into a miss', async () => {
   const app = createDryrag({ retrieval, judge: () => ({ action: 'missing' }) })
   assert.equal((await app.search(request)).action, 'needs-context')
