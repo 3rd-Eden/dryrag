@@ -73,7 +73,7 @@ export async function createRetrieval(artifacts, { embed, dimensions = 384, vect
       const seen = new Set(exclude)
       return [...summaries.values()].filter(item => item.scope === scope && !seen.has(item.id) &&
         (!kind || item.kind === kind) && (!catalog || item.catalog === catalog) && (!key || item.id === key)
-      ).slice(0, limit)
+      ).slice(0, limit).map(item => structuredClone(item))
     },
     async retrieve({ scope, intent, key, kind, catalog }) {
       if (key) {

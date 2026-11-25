@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -28,6 +28,9 @@ test('stdio advertises host instructions, serves bounded evidence and publishes 
   await client.connect(new StdioClientTransport({
     command: process.execPath, args: [join(import.meta.dirname, 'fixtures/mcp-host.mjs'), directory]
   }))
+  const packageInfo = JSON.parse(await readFile(new URL('../package.json', import.meta.resolve('dryrag')), 'utf8'))
+  const { name, version } = client.getServerVersion()
+  assert.deepEqual({ name, version }, { name: packageInfo.name, version: packageInfo.version })
   assert.equal(client.getInstructions(), 'Check the booking library first.')
   const tools = (await client.listTools()).tools.map(tool => tool.name)
   assert.deepEqual(tools.sort(), ['cas', 'check', 'inspect', 'read', 'reconcile', 'resolve', 'resume', 'search', 'work'])

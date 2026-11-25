@@ -44,13 +44,17 @@ test('a host that cannot identify an unjudged miss leaves generation to the call
   assert.equal(result.reason, 'unconfirmed-intent')
 })
 
-test('lookup and resolve normalize keys and scope constraints before reading heads', async () => {
+test('lookup, resolve and CAS normalize keys and scope constraints', async () => {
   const rag = createDryrag(options())
   const ref = { scope, id: 'dining' }
   const put = await rag.cas({ ...ref, expected: null, artifact: { ...artifact, catalog: 'travel' } })
   const query = { scope: ' audit ', key: ' dining ', kind: ' skill ', catalog: ' travel ' }
   assert.equal((await rag.search(query)).match.revision, put.artifact.revision)
   assert.equal((await rag.resolve(query)).artifact.revision, put.artifact.revision)
+  const update = await rag.cas({ ...ref, expected: put.artifact.revision,
+    artifact: { ...artifact, kind: query.kind, catalog: query.catalog } })
+  assert.equal(update.status, 'ready')
+  assert.equal(update.artifact.parentRevision, put.artifact.revision)
 })
 
 test('an exact key resolves with an oversized description', async () => {

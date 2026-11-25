@@ -81,7 +81,7 @@ if (provider === 'openai') {
         required: ['choice'], additionalProperties: false
       } } }
     })
-    recordUsage({ input_tokens: response.usage.prompt_tokens, output_tokens: response.usage.completion_tokens })
+    recordUsage({ input_tokens: response.usage?.prompt_tokens, output_tokens: response.usage?.completion_tokens })
     const { choice } = JSON.parse(response.choices[0].message.content)
     if (!choices.includes(choice)) throw new Error('Unexpected judge choice')
     if (options.includes(choice)) return { action: 'select', id: candidates[options.indexOf(choice)].id }

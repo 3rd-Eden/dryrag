@@ -4,13 +4,17 @@ Find, reuse, and revise artifacts across agent runs. The repository includes two
 
 ## Install
 
-Use Node.js 26 and ESM. To try a release candidate, run `npm pack` in this checkout. In your application, install the resulting tarball and the two peers used by the disk example below.
+Install DRYRAG in a Node.js 26 project and import it from an ES module.
 
 ```sh
-npm install /path/to/dryrag-0.1.0.tgz 'unstorage@^2.0.0-beta.0' proper-lockfile
+npm install dryrag
 ```
 
-Once version 0.1.0 is published, use `dryrag@^0.1.0` in place of the tarball. For a host that supplies its own retrieval client, install just DRYRAG. [Integration guide](docs/plugins.md)
+For the disk storage example below, also install its two dependencies.
+
+```sh
+npm install 'unstorage@^2.0.0-beta.0' proper-lockfile
+```
 
 ## Load plugins
 

@@ -109,7 +109,13 @@ export function createArtifactLibrary(options, createSearch) {
     const published = publisher ? await publisher.list({ scope }) : heads
     const candidates = new Map(published.map(head => [head.id, head]))
     for (const head of heads) {
-      if (head.state === 'pending' && candidates.get(head.id)?.revision !== head.revision) candidates.set(head.id, head)
+      const current = candidates.get(head.id)
+      if (head.state !== 'pending' || current?.revision === head.revision) continue
+      // A receipt can outlive both a proposal's merge and a later publication.
+      // In that case its old pending revision must not hide the target head.
+      if (publisher && !head.generating && (current?.revision ?? null) !== (head.base?.revision ?? null) &&
+          await publisherHasRevision({ scope, id: head.id }, head.revision)) continue
+      candidates.set(head.id, head)
     }
     let key = request.key
     const seen = new Set()
@@ -196,6 +202,10 @@ export function createArtifactLibrary(options, createSearch) {
     return { status: 'conflict', revision: (await read(identity))?.revision ?? null }
   }
 
+  async function publisherHasRevision(identity, revision) {
+    return (await publisher?.read({ ...identity, revision }))?.revision === revision
+  }
+
   async function build(request, identity, previous, content, revision = randomUUID()) {
     if (typeof validate !== 'function') throw new Error('A validator is required before publication')
     const artifact = { ...draft.parse(content), ...identity, kind: name.parse(request.kind),
@@ -241,11 +251,15 @@ export function createArtifactLibrary(options, createSearch) {
       return { ...result, work: { ...identity, revision: pending.revision } }
     }
     if (result.status !== 'published' && result.status !== 'conflict') throw new Error('Invalid publication outcome')
-    if (result.status === 'conflict') {
-      const receipt = 'dryrag:work:' + address(identity, artifact.revision)
-      await commit(storage, guard, [{ key: receipt, expected: null, value: result }])
-    }
     const current = result.status === 'published' ? artifact : await read(identity)
+    if (result.status === 'conflict') {
+      if (await publisherHasRevision(identity, artifact.revision)) {
+        result = { status: 'published', revision: artifact.revision }
+      } else {
+        const receipt = 'dryrag:work:' + address(identity, artifact.revision)
+        await commit(storage, guard, [{ key: receipt, expected: null, value: result }])
+      }
+    }
     const value = current ? artifactSummary.parse(current) : null
     if (!await commit(storage, guard, [{ key: address(identity), expected: pending, value }])) return conflict(identity)
     return result
@@ -350,11 +364,13 @@ export function createArtifactLibrary(options, createSearch) {
       const before = await getHead(identity)
       const previous = await read(identity)
       const unresolved = before?.state === 'pending' && !before.generating && before.revision !== previous?.revision
-      if (unresolved || (previous?.revision ?? null) !== expected ||
-          (previous && (previous.id !== id || previous.kind !== request.artifact.kind ||
-          previous.catalog !== request.artifact.catalog))) return conflict(identity)
-      const artifact = await build({ ...request, kind: request.artifact.kind, catalog: request.artifact.catalog },
-        identity, previous, request.artifact)
+      if ((previous?.revision ?? null) !== expected ||
+          (previous && previous.id !== id) ||
+          (unresolved && !await publisherHasRevision(identity, before.revision))) return conflict(identity)
+      const kind = name.parse(request.artifact.kind)
+      const catalog = name.optional().parse(request.artifact.catalog)
+      if (previous && (previous.kind !== kind || previous.catalog !== catalog)) return conflict(identity)
+      const artifact = await build({ ...request, kind, catalog }, identity, previous, request.artifact)
       return stage(request, identity, before, previous, artifact, guard, deliver)
     }))
   }
@@ -364,15 +380,14 @@ export function createArtifactLibrary(options, createSearch) {
     const identity = { scope, id }
     const head = await getHead(identity)
     if (head?.state === 'pending' && head.revision === revision) {
-      if (publisher && (await publisher.read({ ...identity, revision }))?.revision === revision) return { status: 'published', revision }
+      if (await publisherHasRevision(identity, revision)) return { status: 'published', revision }
       if (head.retry) return { status: 'failed', retryable: true, revision }
       if (head.proposal && publisher?.checkProposal) return publisher.checkProposal(identity, head.proposal)
       return head.proposal ?? { status: 'pending', revision }
     }
-    const saved = await storage.getItem('dryrag:work:' + address(identity, revision))
-    if (saved) return saved
     const historical = await read({ ...identity, revision })
-    return { status: historical ? 'published' : 'unknown', revision }
+    if (historical) return { status: 'published', revision }
+    return await storage.getItem('dryrag:work:' + address(identity, revision)) ?? { status: 'unknown', revision }
   }
 
   async function resume(input) {
@@ -399,7 +414,6 @@ export function createArtifactLibrary(options, createSearch) {
       if (content && !guard && !publisher) throw new Error('An atomic multi-record commit is required to merge content')
       const keys = [canonical, duplicate].map(item => headKey(scope, item.id))
       const heads = await Promise.all(keys.map(key => storage.getItem(key)))
-      if (heads.some(head => head?.state === 'pending')) return { status: 'conflict' }
       const observed = { scope, canonical, duplicate }
       const receiptKey = 'dryrag:work:alias:' + digest(JSON.stringify([observed, content]))
       const accepted = publisher ? await storage.getItem(receiptKey) : null
@@ -417,6 +431,18 @@ export function createArtifactLibrary(options, createSearch) {
       if (!winner || !loser || winner.revision !== canonical.revision || loser.revision !== duplicate.revision ||
           winner.alias || (loser.alias && loser.alias !== winner.id) || winner.kind !== loser.kind ||
           winner.catalog !== loser.catalog) return { status: 'conflict' }
+      for (const [i, head] of heads.entries()) {
+        if (head?.state !== 'pending') continue
+        if (!publisher || head.generating) return { status: 'conflict' }
+        // A merged proposal can still have a pending receipt locally. Check the
+        // immutable revision if a later publication has already advanced the target.
+        const current = i === 0 ? winner : loser
+        if (current.revision !== head.revision && !await publisherHasRevision({ scope, id: head.id }, head.revision)) {
+          return { status: 'conflict' }
+        }
+        if (!await commit(storage, guard, [{ key: keys[i], expected: head, value: current }])) return { status: 'conflict' }
+        heads[i] = current
+      }
       let merged
       if (content) {
         if (accepted?.revision) {

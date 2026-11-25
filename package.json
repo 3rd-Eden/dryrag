@@ -63,7 +63,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@huggingface/transformers": "^3.8.1",
+    "@huggingface/transformers": "^4.3.2",
     "@json-render/core": "^0.23.2",
     "@json-render/react": "^0.23.2",
     "@modelcontextprotocol/client": "^2.4.0",
@@ -85,7 +85,7 @@
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
-    "@huggingface/transformers": "^3.8.1",
+    "@huggingface/transformers": "^4.3.2",
     "@json-render/core": "^0.23.2",
     "@json-render/react": "^0.23.2",
     "@modelcontextprotocol/server": "^2.4.0",

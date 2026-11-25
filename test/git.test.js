@@ -177,6 +177,45 @@ test('two library clients join one Git proposal and discover its merge', async t
   assert.equal(calls, 1)
 })
 
+test('reconciliation settles a merged proposal even after the target advances', async t => {
+  const { remote, git, publisher } = await fixture(t)
+  const canonical = artifact('canonical')
+  const duplicate = artifact('duplicate')
+  await publisher.publish({ artifact: duplicate, expected: null })
+  const proposals = new Map()
+  const pulls = {
+    async list({ head }) { const pr = proposals.get(head); return { data: pr ? [pr] : [] } },
+    async create({ head }) {
+      const pr = { number: proposals.size + 1, state: 'open', head }
+      proposals.set('org:' + head, pr)
+      return { data: pr }
+    }
+  }
+  const review = createGitPublisher({ remote, mode: 'pull-request', octokit: { rest: { pulls } }, owner: 'org', repo: 'test' })
+  t.after(() => review.close())
+  const storage = createStorage()
+  const library = createDryrag({ storage, publisher: review, withClaim: (_identity, work) => work(), validate() {} })
+  const { scope, id } = canonical
+  const proposed = await library.cas({ scope, id, expected: null, artifact: canonical })
+  const staged = { id, revision: proposed.revision }
+  assert.equal(proposed.status, 'proposed')
+  assert.deepEqual(await library.reconcile({ scope, canonical: staged, duplicate }), { status: 'conflict' })
+
+  const [create] = proposals.values()
+  await git.fetch('origin', 'refs/heads/' + create.head)
+  await git.push('origin', 'FETCH_HEAD:refs/heads/main')
+  const current = artifact(id, 'Updated contract')
+  await publisher.publish({ artifact: current, expected: proposed.revision })
+
+  const found = await library.search({ scope, key: id })
+  assert.equal(found.action, 'reuse')
+  assert.equal(found.match.revision, current.revision)
+  const alias = await library.reconcile({ scope, canonical: current, duplicate })
+  assert.equal(alias.status, 'proposed')
+  assert.equal((await library.search({ scope, key: id })).match.revision, current.revision)
+  assert.deepEqual(await library.work({ scope, ...staged }), { status: 'published', revision: staged.revision })
+})
+
 test('a validated merge publishes both heads and one immutable revision in the same Git commit', async t => {
   const { publisher } = await fixture(t)
   const { createDryrag } = await import('dryrag')
@@ -542,4 +581,33 @@ test('read cache preserves unrecognized checkouts, PR merges reject shared proje
   await assert.rejects(readFile(join(mergeDir, 'skills/glob/*.md'), 'utf8'), { code: 'ENOENT' })
 })
 
+test('direct publication rechecks the expected revision after the target branch is rewound', async t => {
+  const { remote, checkout, publisher } = await fixture(t)
+  const initial = (await simpleGit(checkout).revparse(['HEAD'])).trim()
+  const first = artifact('rewound')
+  assert.equal((await publisher.publish({ artifact: first, expected: null })).status, 'published')
+
+  const shimDir = await mkdtemp(join(tmpdir(), 'dryrag-git-rewind-'))
+  t.after(() => rm(shimDir, { recursive: true, force: true }))
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  const marker = join(shimDir, 'rewind')
+  const wrapper = join(shimDir, 'git')
+  await writeFile(marker, '')
+  await writeFile(wrapper, `#!/bin/sh
+if [ "$1" = push ] && [ -f "${marker}" ]; then
+  rm "${marker}"
+  "${realGit}" -C "${remote}" update-ref refs/heads/main "${initial}" || exit 1
+fi
+exec "${realGit}" "$@"
+`)
+  await chmod(wrapper, 0o755)
+  const originalPath = process.env.PATH
+  process.env.PATH = shimDir + delimiter + originalPath
+  t.after(() => { process.env.PATH = originalPath })
+
+  const next = { ...first, revision: randomUUID() }
+  assert.deepEqual(await publisher.publish({ artifact: next, expected: first.revision }),
+    { status: 'conflict', revision: null })
+  assert.equal(await publisher.read({ scope: first.scope, id: first.id }), null)
+})
 

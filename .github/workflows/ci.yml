@@ -23,10 +23,14 @@ jobs:
           cache: npm
       - name: Install dependencies
         env:
-          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+          ONNXRUNTIME_NODE_INSTALL: skip
         run: npm ci
       - name: Test
-        run: npm test
+        # Git publication tests create commits in disposable repositories.
+        run: |
+          git config --global user.name "DRYRAG test"
+          git config --global user.email "fixture@example.invalid"
+          npm test
       - name: Benchmark json-render
         run: npm run example:ui
       - name: Benchmark repository skills

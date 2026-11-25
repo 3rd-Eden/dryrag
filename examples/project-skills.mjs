@@ -259,7 +259,7 @@ async function packageInventory(directory, git, commit) {
         for (const [key, value] of Object.entries(pkg.exports)) {
           if (key === './package.json' || key.includes('*')) continue
           const targets = entryPaths(value)
-          if (excludedDirs.some(dir => targets.some(t => t.startsWith(dir + '/')))) continue
+          if (!targets.length || excludedDirs.some(dir => targets.some(t => t.startsWith(dir + '/')))) continue
           if (key === '.') imports.push(pkg.name)
           else if (key.startsWith('./')) imports.push(pkg.name + key.slice(1))
         }

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { countTokens } from 'gpt-tokenizer'
+import packageInfo from '../package.json' with { type: 'json' }
 import { passageList } from './summary.js'
 import { z } from 'zod'
 
@@ -26,7 +27,7 @@ export function createDryragMcpServer({ library, scope, instructions = instructi
   requestFields = {}, evidenceTokens = 2000 }) {
   name.parse(scope)
   z.int().min(64).parse(evidenceTokens)
-  const server = new McpServer({ name: 'dryrag', version: '0.0.0' }, { instructions })
+  const server = new McpServer({ name: packageInfo.name, version: packageInfo.version }, { instructions })
   const scopeField = { scope: z.literal(scope).optional() }
   const fits = result => countTokens(JSON.stringify(result)) <= evidenceTokens
 
