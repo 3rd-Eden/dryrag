@@ -17,13 +17,13 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "eval:retrieval": "node evals/retrieval/run.mjs",
-    "eval:probe": "node evals/retrieval/probe.mjs",
-    "example:ui": "node examples/benchmarks.mjs ui",
-    "example:skill": "node examples/benchmarks.mjs skill",
+    "eval:retrieval": "node --env-file-if-exists=.env evals/retrieval/run.mjs",
+    "eval:probe": "node --env-file-if-exists=.env evals/retrieval/probe.mjs",
+    "example:ui": "node --env-file-if-exists=.env examples/benchmarks.mjs ui",
+    "example:skill": "node --env-file-if-exists=.env examples/benchmarks.mjs skill",
     "test:e2e": "node --test test/ui-e2e.test.js test/skill-e2e.test.js test/project-skills.test.js",
     "test:packed": "node scripts/test-package.mjs",
-    "eval:release": "node evals/retrieval/release.mjs"
+    "eval:release": "node --env-file-if-exists=.env evals/retrieval/release.mjs"
   },
   "exports": {
     ".": "./src/dryrag.js",

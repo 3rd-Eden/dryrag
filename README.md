@@ -359,6 +359,8 @@ DRYRAG_JUDGE=jev npm run eval:retrieval
 DRYRAG_JUDGE=local DRYRAG_LOCAL_URL=http://127.0.0.1:8080/v1 DRYRAG_LOCAL_MODEL=your-model npm run eval:retrieval
 ```
 
+The example and evaluation npm scripts use Node.js 26 to load an optional `.env` from the project root. Shell variables take precedence. To run the OpenAI Decisions release evaluation, copy `.env.example` to `.env`, set `OPENAI_API_KEY` in the local file, and run `npm run eval:release`. The template selects the direct profile and sets `DRYRAG_MODEL` for the judge. Live artifact generation uses the separate `DRYRAG_GENERATION_MODEL` setting.
+
 Hosted options use your configured API credentials and make billable calls. Set `DRYRAG_MODEL` to pin the hosted model. The loopback option accepts an OpenAI-compatible chat server with JSON-schema support. Output includes failed cases, recall, correct actions, evidence size, usage, latency, and gate status. Optional `DRYRAG_USD_PER_M_INPUT` and `DRYRAG_USD_PER_M_OUTPUT` estimate hosted fees at supplied rates. The gate exits nonzero when neither selection profile meets the quality targets.
 
 The held-out fixture has 30 records and 84 requests. Ground truth never enters the judge input. Keep these labels frozen for regression checks and use new unseen requests to validate changes informed by the results. [Held-out fixture](evals/retrieval/heldout-v1.json)
