@@ -1,0 +1,5 @@
+Run	Suite	Case	Expected action	Expected ID	Actual action	Actual ID	Reason	Passage inspected	Request
+fm-profile	heldout	32	reuse	refund	needs-context	-	insufficient-evidence	-	The host overcharged us. Reverse the settled payment to my card and keep our dinner date.
+fm-profile	deployment	1	reuse	borrow	missing	-	rejected-all	-	Record a power tool loan with a due date for this member.
+fm-profile	deployment	8	missing	-	join	pickup-next	selected	-	Text the member when their reserved item is ready.
+fm-profile	deployment	16	reuse	export	missing	-	rejected-all	-	Save this recipe as a PDF file.

@@ -13,6 +13,8 @@ import { mcpPlugin } from 'dryrag/mcp'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { simpleGit } from 'simple-git'
 import { createLiveSkill } from 'dryrag/examples/live'
+import { fmPlugin } from 'dryrag/decisions/fm'
+import { createProfile } from 'fm-profile'
 import { companyStorage } from 'dryrag-consumer-memory'
 
 const draft = { kind: 'skill', description: 'Find a delivery', files: { 'SKILL.md': 'Follow the parcel.' } }
@@ -35,6 +37,29 @@ test('a separately installed storage plugin supports the artifact lifecycle', as
   assert.equal(reused.artifact.revision, artifact.revision)
   assert.equal((await library.cas({ ...ref, expected: null, artifact: draft })).status, 'conflict')
   assert.ok((await library.dryragOptions.storage.getKeys('dryrag:heads')).length)
+})
+
+test('the installed profile selects an artifact from the external storage plugin', async t => {
+  const evaluator = createProfile({ generate({ stage }) {
+    return { vague: { vague: false }, pick: { pick: 'A' }, direct: { supported: true } }[stage]
+  } })
+  const library = await createDryrag({
+    plugins: async host => {
+      host.use(companyStorage)
+      host.use(oramaPlugin)
+      host.use(fmPlugin, { evaluator })
+    },
+    withClaim: (_id, work) => locks.request('dryrag-profile', () => work()),
+    validate() {},
+    assess: () => ({ state: 'fresh' })
+  })
+  t.after(() => library.close())
+  const scope = 'delivery'
+  const { artifact } = await library.cas({ scope, id: 'parcel', expected: null, artifact: draft })
+  const found = await library.search({ scope, intent: draft.description })
+  assert.equal(found.action, 'reuse')
+  assert.equal(found.match.revision, artifact.revision)
+  assert.match(found.evidence, /Find a delivery/)
 })
 
 test('a shipped disk plugin reopens a published artifact in the installed package', async t => {

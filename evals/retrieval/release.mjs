@@ -3,13 +3,13 @@ import { fileURLToPath } from 'node:url'
 
 const provider = process.env.DRYRAG_JUDGE
 const profile = process.env.DRYRAG_PROFILE ?? 'direct'
-const localProviders = ['local', 'local-evidence', 'local-intent', 'fm']
+const localProviders = ['local', 'local-evidence', 'local-intent', 'fm', 'fm-profile']
 if (![...localProviders, 'openai', 'jev'].includes(provider)) {
   throw new Error('Set DRYRAG_JUDGE to the provider under evaluation')
 }
 if (!['direct', 'reranked'].includes(profile)) throw new Error('Choose one release profile: direct or reranked')
 const modelSetting = localProviders.includes(provider) ? 'DRYRAG_LOCAL_MODEL' : 'DRYRAG_MODEL'
-const model = provider === 'fm' ? 'system' : process.env[modelSetting]?.trim()
+const model = ['fm', 'fm-profile'].includes(provider) ? 'system' : process.env[modelSetting]?.trim()
 if (!model) throw new Error('Set ' + modelSetting + ' to the fixed model under evaluation')
 
 const { DRYRAG_FIXTURE, ...settings } = process.env

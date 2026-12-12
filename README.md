@@ -356,14 +356,18 @@ const result = await library.search({ scope: 'booking', intent: 'Find available 
 
 With a retrieval-only client, provide `readExcerpt` to verify published skill passages. The evaluator checks short descriptions first. It splits oversized requests and checks the evidence for each proposed candidate separately. DRYRAG keeps its shared evidence budget across all calls. Ambiguous or incomplete checks return `needs-context`. Provider failures reject the search.
 
-The model can overlook a valid artifact. Check the [evaluation results and failed cases](docs/release.md#apple-foundation-models) before enabling automated generation. The judge does not change your generator.
+For short catalogs, try the optional [`fm-profile` package](packages/fm-profile/README.md). It checks the goal before showing the model any candidates. It uses escaped XML for comparisons and a separate output schema for each check. It can inspect one source per candidate. Longer inputs, multiple passages and model refusals can require clarification.
 
-Run the examples from the checkout with Node.js 26.
+Run `npm pack ./packages/fm-profile` in the checkout and install the resulting tarball in the host application. Use `import * as evaluator from 'fm-profile'` in the example above. The existing `fmJudge` and `fmPlugin` accept either evaluator. Generation stays separate.
+
+The profile passed the four release suites but selected an email service for a text message in a separate catalog. Check the [results and failed cases](docs/release.md#apple-foundation-models) before you automate reuse or generation. For requests with an explicit delivery channel, you can [enable a second check](docs/plugins.md#apple-foundation-models).
+
+Run the profile from the checkout with Node.js 26. Use `fm` in place of `fm-profile` to run the base evaluator.
 
 ```sh
-DRYRAG_EXAMPLE_JUDGE=fm npm run example:ui
-DRYRAG_EXAMPLE_JUDGE=fm npm run example:skill
-DRYRAG_JUDGE=fm DRYRAG_PROFILE=direct npm run eval:release
+DRYRAG_EXAMPLE_JUDGE=fm-profile npm run example:ui
+DRYRAG_EXAMPLE_JUDGE=fm-profile npm run example:skill
+DRYRAG_JUDGE=fm-profile DRYRAG_PROFILE=direct npm run eval:release
 ```
 
 To test generation separately, set `DRYRAG_GENERATION_MODEL=fm` on either example. Set both variables to use Apple FM for decisions and generation. Generation reserves 2,048 tokens for the reply and framing. Always validate the complete artifact before publication. This mode covers the booking UI and repository testing skill. Package documentation from arbitrary checkouts can exceed the available context.

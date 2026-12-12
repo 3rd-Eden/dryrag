@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createDryrag } from 'dryrag'
 import { fmJudge, fmPlugin } from 'dryrag/decisions/fm'
 import { createEvaluator } from 'fm-decisions'
+import { createProfile } from 'fm-profile'
 
 const request = { scope: 'team', intent: 'Compare saved UI images.' }
 const pointer = { label: 'npm run visuals', file: 'tasks.md', span: [0, 15] }
@@ -129,4 +130,62 @@ test('a preferred target does not hide a second compatible catalog', async () =>
   const result = await library.search(request)
   assert.equal(result.action, 'needs-context')
   assert.match(result.question, /catalog/)
+})
+
+test('the profile requires current source evidence after nominating a skill', async () => {
+  const judge = fmJudge(createProfile({ generate({ stage, prompt }) {
+    if (stage === 'vague') return { vague: false }
+    if (stage === 'pick') return { pick: 'A' }
+    assert.equal(stage, 'direct')
+    assert.equal(JSON.parse(prompt).documentation, skill.description + '\n' + excerpt)
+    return { supported: true }
+  } }))
+  const options = { retrieval, judge, readExcerpt: item => item.revision === 'r1' ? excerpt : null }
+  const reuse = await createDryrag(options).search(request)
+  assert.equal(reuse.action, 'reuse')
+  assert.equal(reuse.evidence, skill.description + '\n' + excerpt)
+  for (const readExcerpt of [undefined, () => null]) {
+    const result = await createDryrag({ ...options, readExcerpt }).search(request)
+    assert.equal(result.action, 'needs-context')
+  }
+})
+
+test('the profile checks other catalogs separately and reuses only the request classification', async () => {
+  const view = { ...skill, kind: 'ui', catalog: 'web' }
+  const candidates = [view, { ...view, id: 'terminal', catalog: 'kiosk' }]
+  for (const overlap of [true, false]) {
+    const calls = []
+    const judge = fmJudge(createProfile({ generate({ stage, prompt }) {
+      calls.push(stage)
+      if (stage === 'compete') {
+        const { chosen, alternatives } = JSON.parse(prompt)
+        assert.match(chosen, /web/)
+        assert.match(alternatives[0], /kiosk/)
+        return { overlap }
+      }
+      return { vague: { vague: false }, pick: { pick: 'A' },
+        presentation: { supported: true }, direct: { supported: false } }[stage]
+    } }))
+    const library = createDryrag({ retrieval: { retrieve: () => ({ candidates, eligibleCount: 2 }) }, judge })
+    const result = await library.search(request)
+    assert.equal(result.action, overlap ? 'needs-context' : 'reuse')
+    assert.deepEqual(calls, ['vague', 'pick', 'presentation', 'pick', 'compete', ...(overlap ? [] : ['direct'])])
+  }
+})
+
+test('the profile keeps a refusal on the last page from starting generation', async () => {
+  const calls = []
+  const judge = fmJudge(createProfile({ generate({ stage, prompt }) {
+    calls.push(stage)
+    if (stage === 'vague') return { vague: false }
+    if (prompt.includes('second guide')) throw new Error('Apple Foundation Models declined generation')
+    return { pick: 'absent' }
+  } }))
+  const first = { ...skill, passages: undefined }
+  const library = createDryrag({ judge, verifyMisses: true, retrieval: {
+    retrieve: () => ({ candidates: [first], eligibleCount: 2 }),
+    remaining: () => [{ ...first, id: 'later', description: 'second guide' }]
+  } })
+  assert.equal((await library.search(request)).action, 'needs-context')
+  assert.deepEqual(calls, ['vague', 'pick', 'pick'])
 })

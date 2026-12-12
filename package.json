@@ -16,7 +16,7 @@
   "author": "Arnout Kazemier",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js packages/fm-profile/*.test.js",
     "eval:retrieval": "node --env-file-if-exists=.env evals/retrieval/run.mjs",
     "eval:probe": "node --env-file-if-exists=.env evals/retrieval/probe.mjs",
     "example:ui": "node --env-file-if-exists=.env examples/benchmarks.mjs ui",
@@ -72,6 +72,7 @@
     "@typesafe-ai/sdk": "^0.7.0",
     "etcd3": "^1.1.2",
     "fm-decisions": "file:packages/fm-decisions",
+    "fm-profile": "file:packages/fm-profile",
     "ini": "^7.0.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-to-string": "^4.0.0",
@@ -94,6 +95,7 @@
     "@typesafe-ai/sdk": "^0.7.0",
     "etcd3": "^1.1.2",
     "fm-decisions": "^0.1.0",
+    "fm-profile": "^0.1.0",
     "ini": "^7.0.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-to-string": "^4.0.0",
@@ -128,6 +130,9 @@
       "optional": true
     },
     "fm-decisions": {
+      "optional": true
+    },
+    "fm-profile": {
       "optional": true
     },
     "@json-render/core": {

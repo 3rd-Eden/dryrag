@@ -43,19 +43,24 @@ const retrieval = await createRetrieval(fixture.artifacts, { embed })
 const provider = process.env.DRYRAG_JUDGE ?? 'none'
 let judge
 let calls = 0
+let refusals = 0
 let inputTokens = 0
 let outputTokens = 0
 const hosted = provider === 'openai' || provider === 'jev'
+const apple = provider === 'fm' || provider === 'fm-profile'
 function recordUsage(usage) {
   calls++
+  if (usage?.refused) refusals++
   inputTokens = inputTokens === null || usage?.input_tokens == null ? null : inputTokens + usage.input_tokens
   outputTokens = outputTokens === null || usage?.output_tokens == null ? null : outputTokens + usage.output_tokens
 }
 
-if (provider === 'fm') {
+if (apple) {
   const { fmJudge } = await import('dryrag/decisions/fm')
-  const { createEvaluator } = await import('fm-decisions')
-  judge = fmJudge(createEvaluator({ onUsage: recordUsage }))
+  const create = provider === 'fm-profile'
+    ? (await import('fm-profile')).createProfile
+    : (await import('fm-decisions')).createEvaluator
+  judge = fmJudge(create({ onUsage: recordUsage }))
 } else if (provider === 'openai') {
   const { default: OpenAI } = await import('openai')
   judge = openaiJudge(new OpenAI({ maxRetries: 0 }), process.env.DRYRAG_MODEL, recordUsage)
@@ -95,7 +100,7 @@ if (provider === 'fm') {
   throw new Error('Unknown DRYRAG_JUDGE profile')
 }
 
-const requireQuestions = provider === 'fm' || provider === 'local-intent' || suite === 'clarification'
+const requireQuestions = apple || provider === 'local-intent' || suite === 'clarification'
 const cases = []
 for (const { expected, action, requiresPassage, ...request } of fixture.cases) {
   if (expected) {
@@ -141,12 +146,13 @@ for (const profile of profiles) {
   let needlessAbstentions = 0
   let maxEvidence = 0
   const latency = []
-  calls = inputTokens = outputTokens = 0
+  calls = refusals = inputTokens = outputTokens = 0
   let verifiedPassages = 0
   let lostMatches = 0
   const requiredPassages = cases.filter(item => item.requiresPassage).length
   for (const item of cases) {
     const { expected, action, requiresPassage, request, pool, retrieveMs } = item
+    const priorRefusals = refusals
     let inspected = false
     const expectedRecord = requiresPassage && fixture.artifacts.find(item => item.scope === request.scope && item.id === expected)
     const requiredPointers = expectedRecord?.passages?.filter(pointer => pointer.label === requiresPassage)
@@ -180,7 +186,7 @@ for (const profile of profiles) {
     try {
       result = await rag.search(request)
     } catch (error) {
-      if (provider !== 'fm') throw error
+      if (!apple) throw error
       // Count this case as a failure. Never turn a failed inference into a miss.
       providerErrors++
       result = { action: 'error', reason: error.stderr?.trim().split('\n')[0].slice(0, 180) ||
@@ -199,7 +205,7 @@ for (const profile of profiles) {
     if (action !== 'missing' && result.action === 'missing') wrongCreations++
     if (judge && (!ok || (requiresPassage && !inspected) || process.env.DRYRAG_TRACE === '1')) console.log(JSON.stringify({
       suite, profile, request, expected, action, ...(requiresPassage && { requiresPassage, inspected }), actual: result.action, id: result.match?.id, reason: result.reason,
-      ...(result.question && { question: result.question })
+      ...(refusals > priorRefusals && { refused: true }), ...(result.question && { question: result.question })
     }))
   }
   latency.sort((a, b) => a - b)
@@ -215,7 +221,7 @@ for (const profile of profiles) {
     estimatedFees = (inputTokens * Number(inputPrice) + outputTokens * Number(outputPrice)) / 1e6
   }
   console.log(JSON.stringify({
-    suite, profile, ...(provider === 'fm' && { providerErrors }), correct, controlsCorrect, ambiguous, clarifications, requiredPassages, verifiedPassages,
+    suite, profile, ...(apple && { providerErrors, refusals }), correct, controlsCorrect, ambiguous, clarifications, requiredPassages, verifiedPassages,
     protectedMatches: protectedMatches.size, lostMatches, wrongCreations, wrongSelections, needlessAbstentions, maxEvidence, calls,
     inputTokens, outputTokens, p95ms: Math.round(latency[Math.ceil(latency.length * 0.95) - 1]),
     remoteCalls: hosted ? calls : 0, estimatedFees,

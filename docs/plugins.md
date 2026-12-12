@@ -64,6 +64,16 @@ const library = await createDryrag({
 
 The evaluator knows which choice fits the request. It cannot authorize a pinned read or confirm that a candidate belongs to a catalog. `fmJudge` binds source IDs to the offered revision, checks quotes, and asks for a target if another catalog also fits. `fmPlugin` installs the judge on the artifact options before Avvio starts the library.
 
+For short catalogs, you can supply `fm-profile` through the same plugin or direct option. Run `npm pack ./packages/fm-profile` from the DRYRAG checkout and install the tarball in your application. Replace the evaluator import and construction above with the following code.
+
+```js
+import { createProfile } from 'fm-profile'
+
+const evaluator = createProfile({ confirmChannel: true })
+```
+
+This optional check can request clarification when the user asks for a text message and a candidate offers only email. It adds two model calls when the request mentions a possible delivery channel. The default is off. The profile handles one short source per candidate. Use `fm-decisions` for searches that require multiple sources. Both options leave the host in control of revision checks and publication.
+
 ## Use a storage driver
 
 Use Node.js 26 and install the provider dependencies in your application. This example mounts an existing filesystem driver in an Unstorage instance. The Node lock covers all writers to this example's directory within one process.

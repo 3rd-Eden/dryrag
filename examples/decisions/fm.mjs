@@ -2,13 +2,16 @@
 // source access and the distinction between an uncertain result and a miss here.
 export function fmJudge(evaluator) {
   if (typeof evaluator?.decide !== 'function') throw new TypeError('Expected an FM evaluator')
-  return async function judge({ request, candidates, inspect }) {
+  return async function judge({ request, candidates, inspect, signal }) {
     const clarify = { action: 'needs-context', question: 'Which capability or target do you need?' }
     const sourcesById = new Map()
     const offered = candidates.map(item => {
       const content = [item.kind, item.catalog, item.description, ...(item.entries ?? []),
         ...(item.passages?.map(p => p.label) ?? [])].filter(Boolean).join('\n')
-      const option = { id: item.id, content }
+      // The profile checks a display differently from an operation. Keep
+      // catalog text for selection and the original description for scoring.
+      const role = ['view', 'ui'].includes(item.kind) ? 'display' : item.kind === 'skill' ? 'operation' : 'other'
+      const option = { id: item.id, content, description: item.description, role }
       if (item.kind === 'skill' && item.state !== 'pending' && item.passages?.length) {
         // A passage label can guide ranking but cannot prove the command's behavior.
         option.read = async () => {
@@ -28,7 +31,8 @@ export function fmJudge(evaluator) {
       }
       return option
     })
-    const result = await evaluator.decide({ question: request.intent, candidates: offered })
+    const input = { question: request.intent, session: request, signal }
+    const result = await evaluator.decide({ ...input, candidates: offered })
     if (result.status === 'inconclusive') return clarify
     if (result.status === 'none') return { action: 'missing' }
     const chosen = candidates.find(c => c.id === result.choice)
@@ -46,7 +50,8 @@ export function fmJudge(evaluator) {
       const alternatives = offered.filter((_, i) => candidates[i].kind === chosen.kind &&
         candidates[i].catalog && candidates[i].catalog !== chosen.catalog)
       if (alternatives.length) {
-        const other = await evaluator.decide({ question: request.intent, candidates: alternatives })
+        const reference = offered.find(option => option.id === chosen.id).content
+        const other = await evaluator.decide({ ...input, candidates: alternatives, reference })
         if (other.status !== 'none') return { action: 'needs-context', question: 'Which catalog should I use?' }
       }
     }

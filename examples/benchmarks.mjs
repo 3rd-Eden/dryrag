@@ -38,9 +38,9 @@ if (model === 'fm') {
   else options.createSkill = createLiveSkill(generateJson)
 }
 const judge = process.env.DRYRAG_EXAMPLE_JUDGE
-if (judge === 'fm') {
+if (judge === 'fm' || judge === 'fm-profile') {
   const { fmJudge } = await import('dryrag/decisions/fm')
-  const evaluator = await import('fm-decisions')
+  const evaluator = judge === 'fm-profile' ? await import('fm-profile') : await import('fm-decisions')
   options.judge = fmJudge(evaluator)
 } else if (judge === 'openai') {
   const { default: OpenAI } = await import('openai')
@@ -57,7 +57,7 @@ if (judge === 'fm') {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) throw new Error('Expected a loopback judge URL')
   options.judge = intentJudge(new OpenAI({ baseURL: endpoint.href, apiKey: 'local', maxRetries: 0 }), process.env.DRYRAG_LOCAL_MODEL)
 } else if (judge) {
-  throw new Error('Choose fm, openai, jev or local-intent, or leave DRYRAG_EXAMPLE_JUDGE unset')
+  throw new Error('Choose fm, fm-profile, openai, jev or local-intent, or leave DRYRAG_EXAMPLE_JUDGE unset')
 }
 
 if (projectMode) {
