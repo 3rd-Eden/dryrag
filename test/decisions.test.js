@@ -173,3 +173,48 @@ test('an unsupported passage on one hit leaves the other hits available', async 
     inspect: () => 'List restaurants' })
   assert.equal(result.id, candidate.id)
 })
+
+test('OpenAI verifies the selected skill against its pinned passage before reuse', async () => {
+  const unrelated = { label: 'Setup', file: 'SKILL.md', span: [0, 12] }
+  const pointer = { label: 'Reversal', file: 'references/service.md', span: [12, 60] }
+  const excerpt = 'Withdraw a booked table with DELETE /reservations/:id.'
+  const choices = ['candidate_1', '1', 'supported']
+  const calls = []
+  const judge = openaiJudge({ decisions: { async create(body) {
+    calls.push(body.input[0].content[0].data)
+    return { answers: [{ name: 'artifact', type: 'choice', choice: choices.shift() }] }
+  } } })
+  const result = await judge({
+    request, candidates: [{ ...candidate, passages: [unrelated, pointer] }],
+    inspect(offered) {
+      assert.deepEqual(offered, { ...pointer, id: candidate.id })
+      return excerpt
+    }
+  })
+  assert.deepEqual(result, { action: 'select', id: candidate.id, evidence: excerpt })
+  assert.equal(calls.at(-1).source, excerpt)
+})
+
+test('OpenAI checks other catalogs before accepting the proposed target', async () => {
+  const choices = ['candidate_1', 'also_0']
+  const judge = openaiJudge({ decisions: { async create() {
+    return { answers: [{ name: 'artifact', type: 'choice', choice: choices.shift() }] }
+  } } })
+  const result = await judge({ request, candidates: [
+    { ...candidate, catalog: 'internal' }, { ...candidate, id: 'external-guide', catalog: 'external' }
+  ] })
+  assert.equal(result.action, 'needs-context')
+  assert.match(result.question, /internal.*external/)
+})
+
+test('OpenAI distinguishes unavailable skill evidence from a verified miss', async () => {
+  const pointer = { label: 'Bookings', file: 'SKILL.md', span: [0, 20] }
+  const context = { request, candidates: [{ ...candidate, passages: [pointer] }] }
+  const choices = ['candidate_1', 'candidate_1', 'unsupported']
+  const judge = openaiJudge({ decisions: { async create() {
+    return { answers: [{ name: 'artifact', type: 'choice', choice: choices.shift() }] }
+  } } })
+  assert.equal((await judge({ ...context, inspect: () => null })).action, 'needs-context')
+  assert.deepEqual(await judge({ ...context, inspect: () => 'Only lists bookings.' }), { action: 'missing' })
+  assert.deepEqual(choices, [])
+})

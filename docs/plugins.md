@@ -151,4 +151,6 @@ An exclusive local claim can call `work()` with no guard when every writer uses 
 | `intentJudge`, `jevJudge`, `openaiJudge` from their `dryrag/decisions/*` subpaths | Pass your configured client and use the returned `judge` function. |
 | `createDryragMcpServer` from `dryrag/mcp` | Supply the composed library, authorized scope and instructions. The host connects and closes the SDK transport. |
 
+For a `needs-context` result, the MCP client handles the conversation and retries with the clarified arguments. [Answer a clarification](../README.md#answer-a-clarification)
+
 See the [package guide](../README.md) for the resolver, publication and MCP examples.
