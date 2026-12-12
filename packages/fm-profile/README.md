@@ -56,6 +56,12 @@ returns `none` or `inconclusive`. It cannot select an alternative.
 
 ## Configure the checks
 
+Open [profile.json](./profile.json) in an editor with JSON Schema support
+to see [descriptions of each field](./profile.schema.json). The schema
+describes the configuration. Each model call uses its own response schema.
+The [research notes](./RESEARCH.md) explain the XML comparisons, intent
+examples, evidence checks and known failures.
+
 ```js
 import { createProfile } from 'fm-profile'
 import defaults from 'fm-profile/profile.json' with { type: 'json' }

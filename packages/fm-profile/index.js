@@ -1,9 +1,133 @@
+/**
+ * Compare short capability descriptions with Apple's on-device model.
+ * The model proposes a label. The caller owns identity, access to the
+ * source revision and the decision to act on a match.
+ *
+ * @module fm-profile
+ * @see [Experiments and limitations](./RESEARCH.md)
+ * @see [Prompts and examples](./profile.json)
+ * @see {@link https://developer.apple.com/documentation/foundationmodels/prompting-an-on-device-foundation-model|Apple's prompting guide}
+ */
+
 import { createEvaluator, generateJson } from 'fm-decisions'
 import defaults from './profile.json' with { type: 'json' }
+
+/**
+ * @typedef {object} Profile
+ * @property {string} [$schema] Optional editor metadata. It is never sent to the model.
+ * @property {Object.<string, string>} instructions Complete set of stage prompts from profile.json.
+ * @property {string[][]} examples Pairs of general and specific requests, in that order.
+ * @property {string[][]} purpose Pairs that distinguish opening a tool from using it for a task.
+ * @property {boolean} clauses Check independent actions in an operation separately.
+ * @see [Field descriptions](./profile.schema.json)
+ */
+
+/**
+ * @typedef {object} Source
+ * @property {string} id Stable identity of the source at the revision under review.
+ * @property {string} text Original text available to the verifier, including any qualifiers.
+ */
+
+/**
+ * @typedef {object} Candidate
+ * @property {string} id Unique identifier in this list. The prompt uses a temporary letter.
+ * @property {string} content Short description for ranking. Also the evidence if no source is supplied.
+ * @property {string} [description] Verbatim part of content to check without catalog metadata.
+ * @property {'operation'|'display'|'other'} [role='operation'] Use display for interfaces.
+ *   Other records skip the operation-specific checks for separate sentences.
+ * @property {Source[]} [sources] One source at the same revision. Mutually exclusive with read.
+ * @property {function(): (Source[]|null|Promise<Source[]|null>)} [read] Load that source on demand.
+ *   Return null if unavailable. The evaluator may read even after rejecting a summary.
+ */
+
+/**
+ * @typedef {object} DecisionRequest
+ * @property {string} question One nonempty request in the user's own words.
+ * @property {Candidate[]} candidates Up to 26 options in retrieval order, strongest match first.
+ * @property {AbortSignal} [signal] Cancel model calls and stop between checks.
+ * @property {object} [session] Reuse this object only across pages of one search. The cache
+ *   holds the last question and its intent classification. Each page supplies its own evidence.
+ * @property {string} [reference] Content of a previous choice. Check only for competing
+ *   alternatives. This mode returns none or inconclusive and cannot select a new target.
+ * @property {string[]} [requirements] If supplied, must contain only the original question.
+ *   Use fm-decisions for separate requirements.
+ */
+
+/**
+ * @typedef {object} Evidence
+ * @property {string} source Source ID, or "content" for a self-contained option.
+ * @property {string} quote Full checked source text copied by the host.
+ * @property {'supported'} verdict The model judged this source sufficient.
+ */
+
+/**
+ * @typedef {object} Score
+ * @property {string} id Original candidate ID.
+ * @property {Array<{requirement: string, status: 'supported', evidence: Evidence[]}>} findings
+ *   One finding for the original question. The score records the source of the decision.
+ */
+
+/**
+ * Only a selected result carries a choice and one score. Both other results
+ * have empty scores. Only the caller knows whether the list was exhaustive.
+ * @typedef {({status: 'selected', choice: string, scores: Score[]}|{status: 'none'|'inconclusive', scores: never[]})} Decision
+ */
+
+/**
+ * @typedef {'vague'|'examples'|'task'|'binary'|'wideQ'|'pick'|'presentation'|'direct'|'mismatch'|'support'|'compete'|'xmlpair'|'grammar'|'scoreJSON'|'scoreXML'|'channel'} Stage
+ */
+
+/**
+ * @typedef {object} Field
+ * @property {string} type JSON primitive type, either string or boolean.
+ * @property {Array<string|boolean>} [enum] Allowed field values. The profile constrains string labels.
+ */
+
+/**
+ * @typedef {object} ReplySchema
+ * @property {string} title Name supplied to the model client.
+ * @property {'object'} type The model must reply with a JSON object.
+ * @property {Object.<string, Field>} properties Fields for this stage.
+ * @property {string[]} required All keys of properties.
+ * @property {false} additionalProperties Reject unexpected keys.
+ */
+
+/**
+ * @typedef {object} Generation
+ * @property {Stage} stage Check being performed. The two score stages use the fm-decisions prompt.
+ * @property {string} system Trusted instructions for this call.
+ * @property {string} prompt Serialized JSON or escaped XML containing the data to compare.
+ * @property {ReplySchema} schema Constraints for this call, including any temporary labels.
+ * @property {AbortSignal} [signal] Cancellation signal from the decision request.
+ */
+
+/**
+ * Run one independent model call. Do not retain earlier options in chat history.
+ * @callback Generate
+ * @param {Generation} request Instructions, data and output constraints for one check.
+ * @returns {Object.<string, string|boolean>|Promise<Object.<string, string|boolean>>} Parsed JSON with exactly the requested fields.
+ * @throws {Error} Reject on a provider failure. Never invent a negative match on failure.
+ */
+
+/**
+ * @callback OnUsage
+ * @param {object} event Model call. A context check that stops before generation does not count.
+ * @param {Stage} event.stage Check that invoked the model.
+ * @param {boolean} [event.refused] True for a recognized model refusal.
+ * @returns {void}
+ */
 
 const text = { type: 'string' }
 const flag = { type: 'boolean' }
 const support = { supported: flag }
+
+/**
+ * Fixed response fields for each check. Only pick depends on the current
+ * list. The scorer supplies its own schema. Keep these constraints outside
+ * the editable prompts so a prompt change cannot widen the set of replies.
+ * @type {Object.<string, Object.<string, Field>>}
+ * @see [Schema comparisons](./RESEARCH.md#intent)
+ */
 const fields = {
   vague: { vague: flag }, examples: { group: { ...text, enum: ['A', 'B'] } },
   task: { action: text, target: text, specific: flag },
@@ -13,6 +137,12 @@ const fields = {
   grammar: { kind: { ...text, enum: ['heading', 'action'] } },
   channel: { channel: { ...text, enum: ['unspecified', 'email', 'sms', 'push', 'chat', 'post', 'multiple'] } }
 }
+
+/**
+ * English terms that can corroborate an explicit delivery channel. A phone
+ * alone does not establish SMS. Multiple and unspecified have no anchors.
+ * @see [Delivery channels](./RESEARCH.md#delivery)
+ */
 const channels = {
   sms: /\b(?:sms|text(?:s|ed|ing)?)\b/i,
   email: /\be-?mail(?:s|ed|ing)?\b/i,
@@ -20,12 +150,43 @@ const channels = {
   chat: /\b(?:chats?|slack)\b/i,
   post: /\b(?:post(?:al)?|paper|physical|mail(?:ed|ing)?)\b/i
 }
+
+/**
+ * Escape text nodes so user input cannot close an option or add a new one.
+ * Attribute values come only from the temporary alphabet in nominate.
+ * @param {string} value Untrusted request, example or record.
+ * @returns {string} Text for an XML element.
+ */
 const xml = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+/**
+ * Count distinct terms of at least four characters for the first-result review.
+ * @param {string} s Request or top-ranked summary.
+ * @returns {Set<string>} Lowercase words used only to trigger a second check.
+ */
 const words = s => new Set(s.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu))
+
+/**
+ * Reject empty identifiers, source text and spans before using them as evidence.
+ * @param {unknown} s Candidate field or model span to check.
+ * @returns {boolean} Whether the value is a string with a non-whitespace character.
+ */
 const nonempty = s => typeof s === 'string' && s.trim().length > 0
+
+/**
+ * Private exit for insufficient evidence. Only decide translates this
+ * sentinel to inconclusive. Unrelated provider and read errors propagate.
+ */
 const stop = Symbol('inconclusive')
 
-// Examples form two groups. Their order must not turn a vague request into a positive example.
+/**
+ * Keep the example order consistent with the A/B labels in the output schema.
+ * A names a general need and B supplies a concrete outcome.
+ * @param {string[][]} pairs Nonempty list of [general, specific] examples.
+ * @returns {string} Two escaped XML groups, ready for the request to follow.
+ * @throws {TypeError} If any example is empty or lacks its counterpart.
+ * @see [Intent classification](./RESEARCH.md#intent)
+ */
 function groups(pairs) {
   if (!Array.isArray(pairs) || !pairs.length ||
       pairs.some(pair => !Array.isArray(pair) || pair.length !== 2 || !pair.every(nonempty))) {
@@ -35,6 +196,29 @@ function groups(pairs) {
     '\n</A>\n<B>\n' + pairs.map(([, right]) => xml(right)).join('\n') + '\n</B>\n'
 }
 
+/**
+ * Create an evaluator with a private copy of the prompts and examples.
+ * The default client runs the local system model once per check. Hosts can
+ * supply their own structured generator without changing the decision rules.
+ *
+ * @param {object} [options] Settings for this evaluator.
+ * @param {Profile} [options.profile] Complete trusted profile. Defaults to profile.json.
+ * @param {Generate} [options.generate] Defaults to generateJson from fm-decisions.
+ * @param {boolean} [options.confirmChannel=false] Spend two more calls on a possible
+ *   delivery channel. A grounded conflict can only change a choice to inconclusive.
+ * @param {OnUsage} [options.onUsage] Synchronous observer for each model call.
+ * @returns {{decide: function(DecisionRequest): Promise<Decision>}} A reusable evaluator.
+ * @throws {TypeError} If required prompts, example pairs or options are invalid.
+ * @example
+ * import { createProfile } from 'fm-profile'
+ * const { decide } = createProfile({ confirmChannel: true })
+ * const result = await decide({
+ *   question: 'Email a copy of the receipt to the customer.',
+ *   candidates: [{ id: 'send', content: 'Email the customer a copy of the receipt.' }]
+ * })
+ * if (result.status === 'selected') console.log(result.choice)
+ * @see [Delivery channel experiment](./RESEARCH.md#delivery)
+ */
 export function createProfile({ profile = defaults, generate = generateJson, confirmChannel = false, onUsage } = {}) {
   const { instructions, examples, purpose, clauses } = structuredClone(profile)
   if (typeof generate !== 'function' || typeof confirmChannel !== 'boolean' || typeof clauses !== 'boolean' ||
@@ -46,8 +230,16 @@ export function createProfile({ profile = defaults, generate = generateJson, con
   const invocation = groups(purpose)
   const goals = new WeakMap()
 
-  // All source access and comparison state is local to this decision. Only the
-  // request-only classification can be shared across pages of the same search.
+  /**
+   * Check intent before exposing any candidate text. Keep reads, nominations
+   * and source comparisons local to this list, even when the session is shared.
+   *
+   * @param {DecisionRequest} request One question and its ranked options.
+   * @returns {Promise<Decision>} A source-backed selection, a rejection of the
+   *   supplied list or a request for clarification.
+   * @throws {TypeError} If the question, candidates or requirements are invalid.
+   * @throws {Error} If a read, generation or reply check fails, or the caller cancels.
+   */
   async function decide({ question, candidates, signal, session, reference, requirements }) {
     if (!nonempty(question) || !Array.isArray(candidates) || candidates.some(c =>
       !nonempty(c?.id) || !nonempty(c.content) ||
@@ -61,15 +253,31 @@ export function createProfile({ profile = defaults, generate = generateJson, con
     if (requirements !== undefined && (!Array.isArray(requirements) || requirements.length !== 1 || requirements[0] !== question)) {
       throw new TypeError('Use fm-decisions for multiple or separate requirements')
     }
+    /** @type {Decision} */
     const uncertain = { status: 'inconclusive', scores: [] }
+    /** @type {Decision} */
     const absent = { status: 'none', scores: [] }
 
-    // Only the declared labels and field types can authorize a decision. A
-    // provider failure propagates. A refusal or context limit ends the search.
+    /**
+     * Run one check and enforce its exact keys, primitive types and label set.
+     * Map the client's refusal and context errors to the private stop sentinel.
+     * An unavailable model or a malformed reply must never count as a miss.
+     *
+     * @param {Stage} stage Selects the prompt, response fields and usage label.
+     * @param {string|object} input Preformatted XML or data to serialize as JSON.
+     * @param {Object.<string, Field>} [properties] Override the fixed fields for a
+     *   dynamic shortlist or the external scorer.
+     * @param {{instructions: string, schema: ReplySchema}} [external] Scorer contract.
+     * @returns {Promise<Object.<string, *>>} Validated fields for this stage.
+     * @throws {Error} On cancellation, unexpected client failure or invalid output.
+     * @see [Format experiment](./RESEARCH.md#formats)
+     * @see {@link https://arxiv.org/abs/2411.10541|He et al. on prompt formatting}
+     */
     async function ask(stage, input, properties = fields[stage], external) {
       signal?.throwIfAborted()
       const system = external?.instructions ?? instructions[stage]
       const required = Object.keys(properties)
+      /** @type {ReplySchema} */
       const schema = external?.schema ?? { title: 'Result', type: 'object', additionalProperties: false, required, properties }
       const prompt = typeof input === 'string' ? input : JSON.stringify(input)
       let reply
@@ -92,7 +300,14 @@ export function createProfile({ profile = defaults, generate = generateJson, con
       return reply
     }
 
-    // Classify before the model can borrow an action from a candidate.
+    /**
+     * Determine whether the question states a task. Examples can recover a
+     * specific request. Otherwise a proposed action and target must both occur
+     * in the original text. This prevents a catalog entry from supplying the goal.
+     * @returns {Promise<boolean>} True if selection may see the candidates.
+     * @see [Request contamination and examples](./RESEARCH.md#intent)
+     * @see {@link https://aclanthology.org/2025.naacl-findings.306.pdf|Zhang and Choi on clarification}
+     */
     async function hasGoal() {
       const input = { request: question }
       if ((await ask('vague', input)).vague) {
@@ -111,8 +326,13 @@ export function createProfile({ profile = defaults, generate = generateJson, con
       return true
     }
 
-    // Bind each temporary letter to exactly one supplied option. An input
-    // containing closing tags must not introduce another option or request.
+    /**
+     * Assign letters for this call only. A refusal, an unclear choice or an
+     * oversized list stops the decision. A nomination still requires verification.
+     * @param {string[]} contents Candidate summaries, one inspected source or sentences.
+     * @returns {Promise<number>} Zero-based index, or -1 for an explicit absence.
+     * @see [Choice and verification](./RESEARCH.md#selection)
+     */
     async function nominate(contents) {
       if (contents.length > 26) throw stop
       const keys = contents.map((_, i) => String.fromCharCode(65 + i))
@@ -124,8 +344,13 @@ export function createProfile({ profile = defaults, generate = generateJson, con
       return pick === 'absent' ? -1 : keys.indexOf(pick)
     }
 
-    // A summary cannot prove or rule out a separately supplied source.
-    // The short profile cannot resolve conflicts across multiple passages.
+    /**
+     * Resolve evidence at the caller's revision. An unreadable source or several
+     * passages require clarification because this profile cannot reconcile them.
+     * @param {Candidate} option Option under review, including a rejected summary.
+     * @returns {Promise<Source>} One authoritative source or the option content.
+     * @throws {Error} If the host read fails or the caller cancels.
+     */
     async function sourceOf(option) {
       if (!option.read && option.sources === undefined) return { id: 'content', text: option.content }
       const sources = option.read ? await option.read() : option.sources
@@ -135,11 +360,26 @@ export function createProfile({ profile = defaults, generate = generateJson, con
       return sources[0]
     }
 
-    // A negative score can remove a candidate only if the scorer verifies
-    // an exact contradiction in both renderings of the original source.
+    /**
+     * Ask the scorer for a verbatim contradiction in JSON first. Only a verified
+     * negative triggers the XML reading. An incomplete quote stops the decision.
+     * With the default client, both calls use the same model and can share errors.
+     * @param {string} id Caller identity used to bind the finding.
+     * @param {string} content Original operation description, without catalog labels.
+     * @returns {Promise<boolean>} True if both renderings yield verified contradictions.
+     * @see [Contradiction checks](./RESEARCH.md#evidence)
+     */
     async function contradicted(id, content) {
       for (const useXML of [false, true]) {
         const evaluator = createEvaluator({
+          /**
+           * Change only the representation of the scorer's input.
+           * @param {object} call Request from fm-decisions.
+           * @param {string} call.instructions Evidence and quotation rules.
+           * @param {{requirement: string, passage: string}} call.input One source and goal.
+           * @param {ReplySchema} call.schema Required quote and verdict fields.
+           * @returns {Promise<object>} Reply for the scorer to verify against the source.
+           */
           client({ instructions, input, schema }) {
             const prompt = useXML
               ? '<input>\n<requirement>' + xml(input.requirement) + '</requirement>\n<passage>' +
@@ -155,8 +395,17 @@ export function createProfile({ profile = defaults, generate = generateJson, con
       return true
     }
 
-    // Recheck target and delivery when ranking or support disagrees. Keep
-    // headings with their explanation, but do not merge separate operations.
+    /**
+     * Verify the requested outcome. A screen can present a choice without
+     * performing the operation. For operations, a heading stays attached to its
+     * description, but independent actions must not lend each other features.
+     * @param {Candidate} option Nominee to check against the original ranking and its role.
+     * @param {string} content Text of the resolved source.
+     * @param {boolean} recovered Whether a rejected top result earned another review.
+     * @returns {Promise<boolean>} Whether this option passed the applicable checks.
+     * @see [Ranking and roles](./RESEARCH.md#selection)
+     * @see [Heading and sentence experiments](./RESEARCH.md#evidence)
+     */
     async function supports(option, content, recovered) {
       const display = option.role === 'display'
       const separate = option.read || option.sources !== undefined
@@ -239,6 +488,7 @@ export function createProfile({ profile = defaults, generate = generateJson, con
             return uncertain
           }
         }
+        /** @type {Evidence[]} */
         const evidence = [{ source: source.id, quote: source.text, verdict: 'supported' }]
         return { status: 'selected', choice: option.id,
           scores: [{ id: option.id, findings: [{ requirement: question, status: 'supported', evidence }] }] }
@@ -253,4 +503,23 @@ export function createProfile({ profile = defaults, generate = generateJson, con
   return { decide }
 }
 
+/**
+ * Compare ranked candidates with the bundled profile and the local system model.
+ * Use createProfile for custom examples, a different client or channel checks.
+ *
+ * @function decide
+ * @static
+ * @param {DecisionRequest} request One question and its ranked options.
+ * @returns {Promise<Decision>} Selected with evidence, none for a rejected list,
+ *   or inconclusive for ambiguity, refusal or insufficient context.
+ * @throws {TypeError} If the decision request is invalid.
+ * @throws {Error} On cancellation, failed reads, provider errors or malformed replies.
+ * @example
+ * import { decide } from 'fm-profile'
+ * const result = await decide({
+ *   question: 'Show available rooms',
+ *   candidates: [{ id: 'rooms', content: 'List free rooms.', role: 'display' }]
+ * })
+ * if (result.status === 'selected') console.log(result.choice)
+ */
 export const { decide } = createProfile()

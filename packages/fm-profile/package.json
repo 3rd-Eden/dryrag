@@ -7,7 +7,7 @@
     ".": "./index.js",
     "./profile.json": "./profile.json"
   },
-  "files": ["index.js", "profile.json"],
+  "files": ["index.js", "profile.json", "profile.schema.json", "RESEARCH.md"],
   "engines": { "node": ">=26" },
   "dependencies": { "fm-decisions": "^0.1.0" },
   "repository": {
