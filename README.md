@@ -322,7 +322,11 @@ const answer = await withJudge.search({
 })
 ```
 
-The OpenAI judge checks for competing catalogs before it selects a target. When a published skill advertises passages, the judge reads a passage from the proposed revision and verifies that it documents the requested operation. The storage-backed library provides the reader. A retrieval-only host can pass `readExcerpt(candidate, { file, span })` to `createDryrag`. If the reader cannot supply the evidence, the judge asks for context.
+The OpenAI judge compares the requested operation with the inputs and outputs of each candidate. When the request omits a catalog and another catalog offers the same capability, the judge asks which target to use. [Answer a clarification](#answer-a-clarification)
+
+**The judge sends evidence to OpenAI.** For a published skill with passage references, the judge can send up to two excerpts from the selected revision for verification. The storage-backed library supplies the reader. A retrieval-only host can pass `readExcerpt(candidate, { file, span })` to `createDryrag`. Return only the authorized span from that revision, or `null` if it is unavailable.
+
+If the passages rule out the proposed skill, the judge can check another candidate. A missing read, a refusal or a request that exceeds the model budget returns `needs-context`. Provider errors reject the call. A search can make several model calls. The optional `onUsage` callback runs once per response.
 
 For Jev, install `@typesafe-ai/sdk` and pass `jevJudge(new TypeSafeClient())`. Import the factory from `dryrag/decisions/jev`. The core package can run without model clients. [Jev example](examples/decisions/jev.mjs) · [OpenAI example](examples/decisions/openai.mjs)
 

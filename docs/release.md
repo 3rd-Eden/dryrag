@@ -9,7 +9,7 @@ The public npm registry already contains `dryrag@0.0.0`. Use version 0.1.0 for t
 - [x] **Storage and publication.** Cover claims across processes, etcd failover, Git branch changes during publication, and recovery after a merged proposal. Check that work history and search agree with the published revision.
 - [x] **Examples and package API.** Cover skill creation, content search, freshness, revision and reuse. Check public package exports against the generated skill, and check the MCP initialization response against the package version.
 - [x] **Local retrieval quality.** With Transformers.js 4.3.2 and the direct Qwen3.5-9B profile, all 136 frozen cases passed. The judge kept all 72 previously correct matches and inspected all three required passages. The run used 481 local model calls.
-- [x] **OpenAI Decisions search quality.** The direct profile passed all 136 frozen cases and verified all three required source reads. [Run details](#openai-decisions-result-on-25-november-2026)
+- [x] **OpenAI Decisions search quality.** The direct profile passed all 136 frozen cases and verified all three required source reads. [Run details](#openai-decisions)
 - [ ] **Publish the approved artifact.** From the release commit, run `npm pack` and `npm publish --dry-run ./dryrag-0.1.0.tgz`. After maintainer approval, publish that same tarball, tag the commit, and install `dryrag@0.1.0` from the registry in a new application.
 
 ### Follow-up work
@@ -137,7 +137,32 @@ The judge kept all 72 previously correct matches, verified all three required so
 
 These results cover the frozen synthetic queries. Hosted Jev accuracy and independently labeled deployment queries still need separate runs.
 
-## OpenAI Decisions result on 25 November 2026
+## OpenAI Decisions
+
+### Release check on 12 December 2026
+
+The final run used `gpt-6-luna`, direct retrieval, OpenAI SDK 7.61.0, Node.js 26.13.1 and Transformers.js 4.3.2. It passed **136/136** frozen searches. It retained all 72 protected matches, asked all 21 required clarification questions and inspected all three required passages. Peak evidence was 1,264 tokens. The four suites used 200 Decisions calls and 173,405 input tokens.
+
+**Failure before the fix.** The first December run passed 135/136. In [heldout case 75](../evals/retrieval/heldout-v1.json), the user asked for machine translation of a restaurant menu. The judge selected `dessert`, which imports menus with existing translations. The expected action was `missing`. The updated instructions ask the judge to compare required inputs with produced outputs. The next run returned `missing`. We kept the original cases and labels unchanged.
+
+| Suite | Passed | Model calls | Search latency, p95 |
+| --- | ---: | ---: | ---: |
+| Heldout | 84/84 | 124 | 892 ms |
+| Transfer | 14/14 | 22 | 1,137 ms |
+| Clarification | 20/20 | 33 | 1,087 ms |
+| Workflows | 18/18 | 21 | 880 ms |
+| Additional input and output checks | 8/8 | 8 | 422 ms |
+
+The [eight additional cases](../evals/retrieval/operation-direction-v1.json) cover subtitles, audio, bank statements and OCR. They test whether the judge distinguishes creating a result from using one that already exists. These synthetic regression cases used another 3,096 input tokens. We did not measure billed cost. The UI and repository skill examples also passed with the live OpenAI judge and deterministic generation.
+
+Run the four suites and the additional fixture together with a configured `OPENAI_API_KEY`. This command makes billable calls.
+
+```sh
+DRYRAG_JUDGE=openai DRYRAG_MODEL=gpt-6-luna DRYRAG_PROFILE=direct DRYRAG_TRACE=1 \
+  DRYRAG_FIXTURE="$PWD/evals/retrieval/operation-direction-v1.json" npm run eval:release
+```
+
+### Earlier result on 25 November 2026
 
 The live release run used `gpt-6-luna`, the direct profile, OpenAI SDK 7.61.0, Node.js 26.13.1 and Transformers.js 4.3.2. The run used the same fixtures and encoder as the earlier 128/136 result. Each search ran again. All 128 previous passes held.
 
@@ -158,4 +183,4 @@ Set `DRYRAG_FIXTURE=/path/to/requests.json` on the same release command to add a
 
 A fixture is a JSON object containing `artifacts` and `cases`. Each artifact has an ID, scope, revision, kind and description. Use `entries`, `passages`, `files`, `state`, and `catalog` where applicable. Each case has a scope, an intent or key, an expected action, and the expected artifact ID or null. Optional `kind` and `catalog` are hard filters. Set `requiresPassage` to the exact published label when a correct selection must inspect that source. Declare a matching `file` and UTF-16 `span` in the source revision. The judge sees the published passage labels. Only the scorer sees which passage is required, the expected action and the expected artifact ID.
 
-Each suite must reach 95% candidate recall at 12 and 90% correct final selections on its answerable cases. Every control and required passage check must pass. The runner also checks the 2,000-token evidence budget and rejects any incorrect generation decision. The local intent profile must ask a question for each labeled ambiguity. Every profile must return questions on the clarification suite. The final line lists failed suites under `failures`. See the [workflow fixture](../evals/retrieval/workflows-v1.json) for the full file format.
+Each suite must reach 95% candidate recall at 12 and 90% correct final selections on its answerable cases. Every control and required passage check must pass. The runner also checks the 2,000-token evidence budget and rejects any incorrect generation decision. The OpenAI, local intent and Apple FM judges must ask a question for each labeled ambiguity. Every profile must return questions on the clarification suite. The final line lists failed suites under `failures`. See the [workflow fixture](../evals/retrieval/workflows-v1.json) for the full file format.

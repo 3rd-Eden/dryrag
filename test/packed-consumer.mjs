@@ -14,6 +14,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { simpleGit } from 'simple-git'
 import { createLiveSkill } from 'dryrag/examples/live'
 import { fmPlugin } from 'dryrag/decisions/fm'
+import { openaiPlugin } from 'dryrag/decisions/openai'
 import { createProfile } from 'fm-profile'
 import { companyStorage } from 'dryrag-consumer-memory'
 
@@ -60,6 +61,42 @@ test('the installed profile selects an artifact from the external storage plugin
   assert.equal(found.action, 'reuse')
   assert.equal(found.match.revision, artifact.revision)
   assert.match(found.evidence, /Find a delivery/)
+})
+
+test('the installed OpenAI plugin verifies only the declared span at the selected revision', async t => {
+  const calls = []
+  const client = { decisions: { async create(body) {
+    const data = body.input[0].content[0].data
+    calls.push(data)
+    assert.doesNotMatch(JSON.stringify(body), /private notes/)
+    const choice = data.source ? 'supported' : 'candidate_1'
+    return { answers: [{ name: 'artifact', type: 'choice', choice }] }
+  } } }
+  const library = await createDryrag({
+    plugins: async host => {
+      host.use(companyStorage)
+      host.use(oramaPlugin)
+      host.use(openaiPlugin, { client })
+    },
+    withClaim: (_id, work) => locks.request('dryrag-openai', () => work()),
+    validate() {},
+    assess: () => ({ state: 'fresh' })
+  })
+  t.after(() => library.close())
+  const scope = 'delivery'
+  const source = 'Track a parcel by its delivery number.'
+  const { artifact } = await library.cas({ scope, id: 'parcel', expected: null, artifact: {
+    ...draft, files: { 'SKILL.md': source + '\nprivate notes' },
+    passages: [{ file: 'SKILL.md', label: 'Track', span: [0, source.length] }]
+  } })
+  const result = await library.search({ scope, intent: draft.description })
+  assert.equal(result.action, 'reuse')
+  assert.equal(result.match.revision, artifact.revision)
+  assert.equal(result.evidence, source)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].source, undefined)
+  assert.equal(calls[1].source, source)
+  assert.equal(calls[1].proposed.revision, artifact.revision)
 })
 
 test('a shipped disk plugin reopens a published artifact in the installed package', async t => {

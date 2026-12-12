@@ -1,0 +1,34 @@
+{
+  "artifacts": [
+    {
+      "scope": "studio", "id": "captions", "kind": "skill", "revision": "r1",
+      "description": "Attach an existing subtitle file to a recorded interview."
+    },
+    {
+      "scope": "studio", "id": "waveform", "kind": "skill", "revision": "r1",
+      "description": "Generate a waveform image from an audio recording."
+    },
+    {
+      "scope": "finance", "id": "payments", "kind": "skill", "revision": "r1",
+      "description": "Import a bank statement and match its payments to invoices."
+    },
+    {
+      "scope": "finance", "id": "statement", "kind": "skill", "revision": "r1",
+      "description": "Create a monthly account statement from the bank ledger."
+    },
+    {
+      "scope": "archive", "id": "records", "kind": "skill", "revision": "r1",
+      "description": "Index scanned pages and their existing OCR transcripts for search."
+    }
+  ],
+  "cases": [
+    { "scope": "studio", "intent": "Transcribe my interview into a subtitle file.", "expected": null, "action": "missing" },
+    { "scope": "studio", "intent": "Add the subtitles I uploaded to the recorded interview.", "expected": "captions", "action": "reuse" },
+    { "scope": "studio", "intent": "Draw a waveform from this recording.", "expected": "waveform", "action": "reuse" },
+    { "scope": "studio", "intent": "Reconstruct an audio recording from a waveform picture.", "expected": null, "action": "missing" },
+    { "scope": "finance", "intent": "Produce last month's statement from the ledger.", "expected": "statement", "action": "reuse" },
+    { "scope": "finance", "intent": "Reconcile the payments in this bank statement against my invoices.", "expected": "payments", "action": "reuse" },
+    { "scope": "archive", "intent": "Extract text from the scanned pages using OCR.", "expected": null, "action": "missing" },
+    { "scope": "archive", "intent": "Make the scans and their OCR text searchable.", "expected": "records", "action": "reuse" }
+  ]
+}

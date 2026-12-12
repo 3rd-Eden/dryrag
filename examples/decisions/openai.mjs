@@ -5,7 +5,9 @@ const matchPolicy = [
   instructions,
   'An unspecified problem with an object, or a generic screen with no intended contents, needs clarification.',
   'Do not infer the requested outcome from the shortlist. A named entry point is sufficient.',
-  'Consuming an existing output is not the capability to produce it.'
+  'Check which inputs the operation requires and which outputs it creates.',
+  'If the user wants a result created, reject options that only accept, import or display an existing result.',
+  'For example, storing a signed document requires a signature that someone else has already supplied.'
 ].join(' ')
 
 const emptyPolicy = [
@@ -16,6 +18,17 @@ const emptyPolicy = [
 
 const clarify = { action: 'needs-context', question: 'What information should the artifact show or what operation should it perform?' }
 
+/**
+ * Select a candidate with the host's Decisions client. A published skill
+ * with passage references must have support in a revision-pinned excerpt.
+ * An unresolved catalog conflict returns a question before reuse or join.
+ *
+ * @param {object} client OpenAI client with decisions.create.
+ * @param {string} [model='gpt-6-luna'] Model for every step of the search.
+ * @param {function} [onUsage] Receives usage after each provider response.
+ * @param {object} [budget] Context, framing and tokenizer options for each call.
+ * @returns {function} Async judge for createDryrag.
+ */
 export function openaiJudge(client, model = 'gpt-6-luna', onUsage, budget) {
   // Keep every choice, including a decision based on a source passage, within
   // the host's context allowance. The SDK supplies transport and decoding.
@@ -33,9 +46,12 @@ export function openaiJudge(client, model = 'gpt-6-luna', onUsage, budget) {
     if (!fitsModelRequest(body, 128, budget)) return null
     const response = await client.decisions.create(body)
     onUsage?.(response.usage)
-    const answer = response.answers?.find(item => item.name === 'artifact')
+    const answers = response.answers?.filter(item => item.name === 'artifact')
+    const answer = answers?.length === 1 ? answers[0] : undefined
     if (answer?.type === 'refusal') return null
-    if (answer?.type !== 'choice' || !Object.hasOwn(criteria, answer.choice)) {
+    // Property lookup coerces arrays and numbers to strings. Only accept
+    // the exact string labels supplied for this step of the decision.
+    if (answer?.type !== 'choice' || typeof answer.choice !== 'string' || !Object.hasOwn(criteria, answer.choice)) {
       throw new Error('Decision provider did not return a listed choice')
     }
     return answer
