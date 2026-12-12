@@ -253,6 +253,8 @@ Use a standard MCP client to start this module with Node. For example, run `npx 
 
 Use `search` to retrieve up to three summaries. Use `inspect` with the candidate ID, revision, file and UTF-16 span. Pass the selected ID, revision and reason to `resolve` in its `selected` field. Call `read` with the returned `ref` for complete delivery. With `persist: "background"`, poll `work` with the returned work reference and read the published revision. Use `resume` to retry an interrupted publication. Use `check` for freshness, `cas` for a conditional write and `reconcile` for an approved duplicate.
 
+If a tool returns a clarification question, the calling agent obtains the answer and retries the tool. [Answer a clarification](#answer-a-clarification)
+
 The server limits each evidence response to 2,000 tokens by default. Configure this with `evidenceTokens`. Full delivery through `read` has a separate payload. The calling agent controls the total evidence across calls. [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk)
 
 ## Try a search
@@ -320,13 +322,17 @@ const answer = await withJudge.search({
 })
 ```
 
+The OpenAI judge compares the requested operation with the inputs and outputs of each candidate. When the request omits a catalog and another catalog offers the same capability, the judge asks which target to use. [Answer a clarification](#answer-a-clarification)
+
+**The judge sends evidence to OpenAI.** For a published skill with passage references, the judge can send up to two excerpts from the selected revision for verification. The storage-backed library supplies the reader. A retrieval-only host can pass `readExcerpt(candidate, { file, span })` to `createDryrag`. Return only the authorized span from that revision, or `null` if it is unavailable.
+
+If the passages rule out the proposed skill, the judge can check another candidate. A missing read, a refusal or a request that exceeds the model budget returns `needs-context`. Provider errors reject the call. A search can make several model calls. The optional `onUsage` callback runs once per response.
+
 For Jev, install `@typesafe-ai/sdk` and pass `jevJudge(new TypeSafeClient())`. Import the factory from `dryrag/decisions/jev`. The core package can run without model clients. [Jev example](examples/decisions/jev.mjs) · [OpenAI example](examples/decisions/openai.mjs)
 
 For prose in an empty scope, the judge receives an empty candidate list. It can confirm a concrete miss or return a clarification. Without a judge, an empty prose lookup requires a caller-supplied creation identity before resolution can start generation. An exact key can resolve without a model call.
 
 A custom judge returns `{ action: 'select', id, evidence }`, `{ action: 'needs-context', question }`, or `{ action: 'missing' }`. The evidence and question fields are optional and accept up to 300 characters each. Each candidate identifies a revision. Only offered candidates can be selected. The judge can rewrite the intent once and inspect two excerpts via a host-supplied `readExcerpt(candidate, { file, span })` callback. The callback controls access to the file and returns a bounded excerpt for that revision. A host can supply `rerank({ intent, candidates })` to reorder the retrieved IDs before the top three reach the judge.
-
-When the intent judge receives “Handle my reservation,” it can ask what the user wants to do with the booking. If two catalogs support the requested view, it can ask which catalog to use. Both the package and MCP return the question from `search` and `resolve`. On `needs-context`, show the question to the caller. Submit the original request with the clarified intent or the chosen `catalog`. An unresolved request does not claim work or start generation.
 
 The default cumulative evidence allowance is 2,000 tokens. It covers serialized candidate lists, pinned excerpts and each additional read of a candidate's catalog, description and entry points through `inspectTarget(id)`. Configure `evidenceTokens` and supply a model-compatible `countTokens(text)` if the provider uses a tokenizer other than the default o200k_base.
 
@@ -376,6 +382,29 @@ To test generation separately, set `DRYRAG_GENERATION_MODEL=fm` on either exampl
 DRYRAG_GENERATION_MODEL=fm npm run example:ui
 DRYRAG_GENERATION_MODEL=fm npm run example:skill
 ```
+
+### Answer a clarification
+
+The calling agent owns the conversation. A judge can return a question when the goal is unclear or several catalogs fit. Check `action` on a `search` result and `status` on a `resolve` result. When either is `needs-context`, the call has finished. An ambiguous `resolve` returns before it claims work or starts generation, including when the caller requested background publication.
+
+Use information the user or host already supplied to answer the question. If the answer is still unknown, ask the user. Then call the same method again with the original request and the new information. Set `catalog` when the answer identifies a target, or update `intent` when it identifies the operation. The retry is a new request, so include the original scope and constraints. If the result has no `question`, use its reason or the available candidate evidence to decide what further information is needed.
+
+For example, a host searches for a departure display.
+
+```js
+const request = { scope: 'concierge', kind: 'view', intent: 'Show the departure gate and delay.' }
+const first = await library.search(request)
+// first.action is 'needs-context'. first.question asks which catalog to use.
+```
+
+The host shows the question to the user. After the user answers “kiosk”, the host makes the second call.
+
+```js
+const next = await library.search({ ...request, catalog: 'kiosk' })
+console.log(next.action, next.match?.id)
+```
+
+MCP clients follow the same flow. Read the JSON result from the tool response, then call `search` or `resolve` again with the clarified arguments. The MCP server binds the authorized scope. [Two-turn MCP integration test](test/mcp.test.js)
 
 ## Verify the package
 

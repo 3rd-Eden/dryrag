@@ -173,3 +173,100 @@ test('an unsupported passage on one hit leaves the other hits available', async 
     inspect: () => 'List restaurants' })
   assert.equal(result.id, candidate.id)
 })
+
+// Each step must use the same model, report usage and send only the
+// evidence required for that decision. An unexpected retry fails the test.
+function openaiChecks(t, choices, budget) {
+  const calls = []
+  const usage = []
+  const client = { decisions: { async create(body) {
+    assert.equal(body.model, 'fixture-model')
+    assert.doesNotMatch(JSON.stringify(body), /private caller context|full artifact/)
+    calls.push(body.input[0].content[0].data)
+    assert.ok(choices.length, 'Unexpected Decisions call')
+    const choice = choices.shift()
+    const answer = choice === null ? { type: 'refusal' } : { type: 'choice', choice }
+    return { answers: [{ name: 'artifact', ...answer }], usage: { input_tokens: calls.length } }
+  } } }
+  const judge = openaiJudge(client, 'fixture-model', value => usage.push(value), budget)
+  t.after(() => {
+    assert.deepEqual(choices, [])
+    assert.deepEqual(usage, calls.map((_, i) => ({ input_tokens: i + 1 })))
+  })
+  return { judge, calls }
+}
+
+const passage = { label: 'Reversal', file: 'references/service.md', span: [12, 60] }
+const skill = { ...input.candidates[0], passages: [passage] }
+
+test('OpenAI verifies the preferred passage, then tries the other one if necessary', async t => {
+  const setup = { label: 'Setup', file: 'SKILL.md', span: [0, 12] }
+  const excerpt = 'Withdraw a booked table with DELETE /reservations/:id.'
+  for (const fallback of [false, true]) {
+    const choices = fallback ? ['candidate_1', '0', 'unsupported', 'supported'] : ['candidate_1', '1', 'supported']
+    const { judge, calls } = openaiChecks(t, choices)
+    const reads = []
+    const result = await judge({
+      request: input.request, candidates: [{ ...skill, passages: [setup, passage] }],
+      inspect({ id, ...pointer }) {
+        assert.equal(id, skill.id)
+        reads.push(pointer)
+        return pointer.file === passage.file ? excerpt : 'Install the package.'
+      }
+    })
+    assert.deepEqual(reads, fallback ? [setup, passage] : [passage])
+    assert.deepEqual(result, { action: 'select', id: skill.id, evidence: excerpt })
+    assert.equal(calls.at(-1).proposed.revision, skill.revision)
+    assert.equal(calls.at(-1).source, excerpt)
+  }
+})
+
+test('OpenAI requires a unique catalog unless the caller chose the target', async t => {
+  const candidates = [
+    { ...candidate, catalog: 'internal' }, { ...candidate, id: 'external-guide', catalog: 'external' }
+  ]
+  const { judge } = openaiChecks(t, ['candidate_1', 'also_0', 'candidate_1', 'unique', 'candidate_1'])
+  const result = await judge({ request, candidates })
+  assert.equal(result.action, 'needs-context')
+  assert.match(result.question, /internal.*external/)
+  assert.equal((await judge({ request, candidates })).id, candidate.id)
+  assert.equal((await judge({ request: { ...request, catalog: 'external' }, candidates: [candidates[1]] })).id, 'external-guide')
+})
+
+test('OpenAI stops on unavailable evidence, a verification refusal or an oversized excerpt', async t => {
+  const context = { request, candidates: [skill] }
+  const { judge } = openaiChecks(t, ['candidate_1', 'candidate_1', 'candidate_1', null])
+  for (const inspect of [undefined, () => null, () => 'Cancel a booking']) {
+    assert.equal((await judge({ ...context, inspect })).action, 'needs-context')
+  }
+  const limited = openaiChecks(t, ['candidate_1'], { contextTokens: 4096, countTokens: value => value.length })
+  assert.equal((await limited.judge({ ...context, inspect: () => 'x'.repeat(4096) })).action, 'needs-context')
+})
+
+test('OpenAI retries the remaining candidates only after rejecting the offered evidence', async t => {
+  const context = { request, candidates: [skill], inspect: () => 'Only lists bookings.' }
+  const { judge, calls } = openaiChecks(t, ['candidate_1', 'unsupported', 'candidate_1', 'unsupported', 'candidate_1'])
+  assert.deepEqual(await judge(context), { action: 'missing' })
+  const pending = { ...skill, id: 'pending', state: 'pending' }
+  const reads = []
+  const result = await judge({ ...context, candidates: [skill, pending], inspect({ id }) {
+    reads.push(id)
+    return 'Only lists bookings.'
+  } })
+  assert.deepEqual(reads, [skill.id])
+  assert.deepEqual(calls.at(-1).candidates.map(item => item.id), [pending.id])
+  assert.equal(result.id, pending.id)
+})
+
+test('OpenAI rejects malformed passage choices instead of recording a miss', async t => {
+  const { judge } = openaiChecks(t, ['candidate_1', ['unsupported']])
+  await assert.rejects(judge({ request, candidates: [skill], inspect: () => 'Cancel a booking' }),
+    /did not return a listed choice/)
+})
+
+test('OpenAI rejects conflicting answers for one choice', async () => {
+  const judge = openaiJudge({ decisions: { async create() {
+    return { answers: ['candidate_1', 'missing'].map(choice => ({ name: 'artifact', type: 'choice', choice })) }
+  } } })
+  await assert.rejects(judge(input), /did not return a listed choice/)
+})

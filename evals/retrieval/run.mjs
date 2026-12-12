@@ -100,7 +100,7 @@ if (apple) {
   throw new Error('Unknown DRYRAG_JUDGE profile')
 }
 
-const requireQuestions = apple || provider === 'local-intent' || suite === 'clarification'
+const requireQuestions = apple || provider === 'openai' || provider === 'local-intent' || suite === 'clarification'
 const cases = []
 for (const { expected, action, requiresPassage, ...request } of fixture.cases) {
   if (expected) {
