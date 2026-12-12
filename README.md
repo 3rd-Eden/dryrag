@@ -341,6 +341,42 @@ The bundled judge factories also check the size of each complete model request b
 
 Provider and retrieval errors reject the call. A rejected partial shortlist stays inconclusive. The `omitted` field counts eligible records the judge or caller did not see. Search never invokes a generator.
 
+### Apple Foundation Models (experimental)
+
+Run `fm models` on a Mac with macOS 27 or later and confirm the system model is available. The [standalone evaluator](https://www.npmjs.com/package/fm-decisions) runs `fm respond --model system` locally. It needs no server. Install the evaluator in your application with `npm install fm-decisions@^0.1.0`.
+
+```js
+import { createDryrag } from 'dryrag'
+import { fmJudge } from 'dryrag/decisions/fm'
+import * as evaluator from 'fm-decisions'
+
+const library = createDryrag({ retrieval, judge: fmJudge(evaluator) })
+const result = await library.search({ scope: 'booking', intent: 'Find available tables for dinner.' })
+```
+
+With a retrieval-only client, provide `readExcerpt` to verify published skill passages. The evaluator checks short descriptions first. It splits oversized requests and checks the evidence for each proposed candidate separately. DRYRAG keeps its shared evidence budget across all calls. Ambiguous or incomplete checks return `needs-context`. Provider failures reject the search.
+
+For short catalogs, try the optional [`fm-profile` package](packages/fm-profile/README.md). It checks the goal before showing the model any candidates. It uses escaped XML for comparisons and a separate output schema for each check. It can inspect one source per candidate. Longer inputs, multiple passages and model refusals can require clarification.
+
+Run `npm pack ./packages/fm-profile` in the checkout and install the resulting tarball in the host application. Use `import * as evaluator from 'fm-profile'` in the example above. The existing `fmJudge` and `fmPlugin` accept either evaluator. Generation stays separate.
+
+The profile passed the four release suites but selected an email service for a text message in a separate catalog. Check the [results and failed cases](docs/release.md#apple-foundation-models) before you automate reuse or generation. For requests with an explicit delivery channel, you can [enable a second check](docs/plugins.md#apple-foundation-models).
+
+Run the profile from the checkout with Node.js 26. Use `fm` in place of `fm-profile` to run the base evaluator.
+
+```sh
+DRYRAG_EXAMPLE_JUDGE=fm-profile npm run example:ui
+DRYRAG_EXAMPLE_JUDGE=fm-profile npm run example:skill
+DRYRAG_JUDGE=fm-profile DRYRAG_PROFILE=direct npm run eval:release
+```
+
+To test generation separately, set `DRYRAG_GENERATION_MODEL=fm` on either example. Set both variables to use Apple FM for decisions and generation. Generation reserves 2,048 tokens for the reply and framing. Always validate the complete artifact before publication. This mode covers the booking UI and repository testing skill. Package documentation from arbitrary checkouts can exceed the available context.
+
+```sh
+DRYRAG_GENERATION_MODEL=fm npm run example:ui
+DRYRAG_GENERATION_MODEL=fm npm run example:skill
+```
+
 ## Verify the package
 
 Run `npm test` for the library and Git fixtures. Run `npm run test:packed` to install the tarball in a temporary consumer and exercise both benchmark workflows with the official MCP client. For the live distributed tests, set `DRYRAG_ETCD_URL` to a disposable etcd v3 endpoint. Set `DRYRAG_ETCD_BIN` to the etcd executable to also run a leader-election and quorum-loss test against three temporary members on loopback.

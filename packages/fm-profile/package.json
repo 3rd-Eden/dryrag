@@ -1,0 +1,20 @@
+{
+  "name": "fm-profile",
+  "version": "0.1.0",
+  "description": "Compare short capabilities with Apple's on-device Foundation Models and a configurable decision profile.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./profile.json": "./profile.json"
+  },
+  "files": ["index.js", "profile.json", "profile.schema.json", "RESEARCH.md"],
+  "engines": { "node": ">=26" },
+  "dependencies": { "fm-decisions": "^0.1.0" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3rd-Eden/dryrag.git",
+    "directory": "packages/fm-profile"
+  },
+  "license": "MIT",
+  "scripts": { "test": "node --test" }
+}

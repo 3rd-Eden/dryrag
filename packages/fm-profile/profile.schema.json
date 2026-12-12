@@ -1,0 +1,107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Apple FM decision profile",
+  "description": "Trusted prompts and examples for createProfile. See RESEARCH.md for the comparisons behind these choices. This schema describes the configuration file. The reply schemas for fm respond live in index.js.",
+  "type": "object",
+  "required": ["instructions", "examples", "purpose", "clauses"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Editor metadata. This value never reaches the model."
+    },
+    "instructions": {
+      "type": "object",
+      "description": "One instruction per check. Keep these keys aligned with the stage names in index.js. The two scoring calls take their instructions from fm-decisions.",
+      "required": [
+        "binary", "vague", "task", "examples", "wideQ", "pick", "direct",
+        "presentation", "support", "compete", "mismatch", "xmlpair", "grammar", "channel"
+      ],
+      "properties": {
+        "binary": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Check for a specific outcome in a question that passed the initial intent check. A negative answer triggers wideQ."
+        },
+        "vague": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "First check. Read the request alone so a catalog entry cannot supply an unstated action. See RESEARCH.md#intent."
+        },
+        "task": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Recover a specific goal after group A only if the action and target occur verbatim in the request."
+        },
+        "examples": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Choose A for general needs or B for specific outcomes. Reuse this instruction with the purpose pairs for tool invocations."
+        },
+        "wideQ": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Distinguish a general overview from a question about how to perform a named task. A true answer stops selection."
+        },
+        "pick": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Nominate a temporary letter, absent or unclear. The host generates the allowed letters for each XML list. See RESEARCH.md#selection."
+        },
+        "direct": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Verify that one source covers the requested effect. Also recheck a rejected display or a possible competing target."
+        },
+        "presentation": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Check what a view can show or let the user choose. Showing a choice does not require performing the underlying operation."
+        },
+        "support": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Review a rejected first result with strong word overlap. A positive answer must still pass direct verification."
+        },
+        "compete": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Compare the selected content with a candidate from another catalog. A positive overlap requires clarification."
+        },
+        "mismatch": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "After a negative direct check, look for a concrete incompatibility. True rules out this nominee."
+        },
+        "xmlpair": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Compare one escaped capability and the request to verify a lower-ranked match, a disputed match or a single action. See RESEARCH.md#evidence."
+        },
+        "grammar": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Classify the first sentence as a heading or action. Keep headings attached to their explanations."
+        },
+        "channel": {
+          "allOf": [{ "$ref": "#/definitions/text" }],
+          "description": "Used only with confirmChannel. Classify the request and source independently. A conflict with literal support on both sides can block a choice. See RESEARCH.md#delivery."
+        }
+      }
+    },
+    "examples": {
+      "description": "General and specific examples for the first A/B comparison. Use unrelated subjects so the examples illustrate intent.",
+      "allOf": [{ "$ref": "#/definitions/pairs" }]
+    },
+    "purpose": {
+      "description": "Second comparison for use, open, launch, start or run. Pair a named tool with a request that states a purpose.",
+      "allOf": [{ "$ref": "#/definitions/pairs" }]
+    },
+    "clauses": {
+      "type": "boolean",
+      "description": "If true, require one sentence to support the request when a multi-sentence operation starts with an action. The quoted contradiction check still runs when false. See RESEARCH.md#evidence."
+    }
+  },
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "pairs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": [
+          { "description": "A general request without a specific outcome (group A).", "allOf": [{ "$ref": "#/definitions/text" }] },
+          { "description": "A request with an identifiable outcome (group B).", "allOf": [{ "$ref": "#/definitions/text" }] }
+        ]
+      }
+    }
+  }
+}

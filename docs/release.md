@@ -43,6 +43,84 @@ The release command also checks every previously correct artifact ID and action 
 
 The workflow fixture contains synthetic records and labels. Its frozen SHA-256 is `fd4280e609506c1a3777bcbe5922230310be0589cc3be4a84313aa3215e3cc2a`. The workflow suite complements the two executable generation benchmarks. The release gate measures search outcomes. The benchmarks also execute generation, reuse and repair.
 
+## Apple Foundation Models
+
+**Experimental on 12 December 2026.** Both evaluators use the local system model. The optional `fm-profile` judge passed all four release suites. It failed a separate synthetic catalog check. Review the [profile failures](../evals/retrieval/fm-profile-failures.tsv) and the [base evaluator failures](../evals/retrieval/fm-failures.tsv) before you enable automatic reuse or generation.
+
+### Short catalog profile
+
+The uncached run used AFM 3 Core Advanced with greedy sampling on macOS 27.2.1 (26B131), Node.js 26.13.1 and direct retrieval. The default profile used `fm-decisions@0.1.0`. It checked the request first, used temporary labels in escaped XML and required a separate output schema for each decision. Each call had a 4,096-token allowance with 2,048 reserved for the reply and framing. DRYRAG enforced its separate 2,000-token evidence limit.
+
+**The profile answered 135 of 136 release requests correctly (99.3%).** It retained all 72 protected matches, verified all three required passages and asked all 21 required clarification questions. It made no incorrect selections or false misses. In case 32 of the heldout suite, the model refused a request to refund a payment and keep the reservation. The profile stopped and asked for clarification. The trace marks this case with `refused: true`. Peak evidence was 1,264 tokens. The 586 model calls ran locally.
+
+| Suite | Matches | Controls | Required questions asked | Model calls | Search p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| heldout | 57/58 | 26/26 | 9/9 | 371 | 3,216 ms |
+| transfer | 7/7 | 7/7 | 3/3 | 64 | 3,478 ms |
+| clarification | 9/9 | 11/11 | 7/7 | 79 | 2,618 ms |
+| workflows | 13/13 | 5/5 | 2/2 | 72 | 3,958 ms |
+| Separate synthetic catalogs | 16/18 | 17/18 | 9/9 | 148 | 3,753 ms |
+
+We used the release cases during development. Treat this result as a regression check. The separate [36-case fixture](../evals/retrieval/fm-profile-catalogs-v1.json) covers a workshop, a kitchen and a museum. We froze it before the first profile trial on those catalogs. Its SHA-256 is `bcc5bed01ca46d6d1d1b051c73f312fbbb5e5430d65b943aada5fdae46c01582`.
+
+The integrated profile repeated the earlier **33/36 (91.7%)** result on those synthetic requests. It missed a loan service and a PDF export. It also tried to join pending work for email when the request specified a text message. In a separate live check with the installed packages, `createProfile({ confirmChannel: true })` changed that join to a clarification. The expected action was `missing`, so the case still failed. The table reports the first integrated run with the extra check off.
+
+Run the commands separately. The second exits with a failure when the synthetic catalog misses its gate. Use your own independently labeled fixture before deployment.
+
+```sh
+DRYRAG_JUDGE=fm-profile DRYRAG_PROFILE=direct DRYRAG_TRACE=1 npm run eval:release
+DRYRAG_JUDGE=fm-profile DRYRAG_PROFILE=direct DRYRAG_TRACE=1 \
+  DRYRAG_FIXTURE="$PWD/evals/retrieval/fm-profile-catalogs-v1.json" npm run eval:retrieval
+```
+
+### Base evaluator
+
+Run from the checkout on a Mac with the system model available.
+
+```sh
+fm models
+DRYRAG_JUDGE=fm DRYRAG_PROFILE=direct DRYRAG_TRACE=1 npm run eval:release
+```
+
+Both runs used AFM 3 Core Advanced through `fm respond --model system --greedy` on macOS 27.2.1 (26B131), Node.js 26.13.1 and the direct retrieval profile. The evaluator used a 4,096-token context allowance. DRYRAG kept its separate 2,000-token evidence limit. Only the on-device model handled decisions. The CLI does not report completion token counts.
+
+The first run produced 107 correct outcomes in 136 cases. It made 11 wrong selections, returned three false misses and verified two of three required passages. The second version also checks sources when the model rejects a batch from its summaries. It checks other catalogs before accepting a target. We adjusted the intent prompt to recognize questions that name a specific task.
+
+**The final run answered 100 of 136 cases correctly (73.5%).** All four suites failed the release criteria. The revised judge made five wrong selections and returned two false misses. It asked for more context on 18 answerable requests. We kept the stricter checks because they reduced incorrect reuse and generation decisions, although they also reduced the total number of correct answers.
+
+| Suite | Matches | Controls | Clarifying questions | Completed model calls | Search p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| heldout | 43/58 | 18/26 | 9/9 | 308 | 5,305 ms |
+| transfer | 6/7 | 4/7 | 3/3 | 52 | 8,978 ms |
+| clarification | 8/9 | 7/11 | 5/7 | 78 | 6,035 ms |
+| workflows | 10/13 | 4/5 | 2/2 | 48 | 4,320 ms |
+
+The final run retained 57 of the 72 baseline matches. Peak evidence was 1,264 tokens. The model refused three requests. The runner counted those errors as failures. The judge passed one of three required passage checks. For one screenshot request it inspected the right passage but asked for clarification. For the other it asked for clarification before the read.
+
+A separate delivery check exposed a remaining risk. When the evidence said that SMS timing was unspecified, the evaluator could still select that service for a request to send SMS after delivery. A verbatim quote confirms the source of the text. It cannot guarantee that the model interpreted it correctly.
+
+Rerun the release checks after changing the decision profile, model variant or system version.
+
+### Local generation checks
+
+The json-render and repository testing skill workflows each passed in three configurations. We ran the FM judge alone, the FM generator alone and both together. The UI workflow made three generation calls and the skill workflow made two. Both reused an existing revision and validated a later revision before publication.
+
+Both workflows also passed with `fm-profile` and the deterministic generators. With `fm-profile` and FM generation together, the UI used three generation calls and the repository skill used two. Both workflows created, reused and revised artifacts.
+
+In the first UI trial, the model generated detail nodes but left the root’s children empty. Validation rejected all three outputs. We constrained the child count and names and supplied the exact child list. The next trial passed. The two skill cases passed on the first trial.
+
+The table shows separate CLI token estimates for the input with its schema and for the complete reply in those successful trials. Each revision trial used a known valid previous artifact. The end-to-end runs then used the previous generated revision.
+
+| Request | Input and schema | Reply |
+| --- | ---: | ---: |
+| Flight view | 1,162 | 230 |
+| Restaurant view | 802 | 110 |
+| Restaurant revision | 1,014 | 151 |
+| Repository testing skill | 386 | 130 |
+| Skill revision | 578 | 139 |
+
+The package documentation prompt for the DRYRAG checkout already needed 7,096 tokens before a reply. The preflight check rejected it. Keep the existing generators for that workflow.
+
 ## Local result on 22 November 2026
 
 On Node 26.13.1, the direct Qwen3.5-9B judge passed all 136 requests with live inference. The run used Q4_K_M model revision `3885219b6810b007914f3a7950a8d1b469d598a5`, llama.cpp b12553, temperature zero and thinking disabled.

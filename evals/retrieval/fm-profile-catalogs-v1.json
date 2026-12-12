@@ -1,0 +1,395 @@
+{
+  "artifacts": [
+    {
+      "scope": "workshop",
+      "id": "borrow",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Check out a power tool to a member. It records the due date on the loan.",
+      "catalog": "desk"
+    },
+    {
+      "scope": "workshop",
+      "id": "return",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Register a returned tool and close its loan.",
+      "catalog": "desk"
+    },
+    {
+      "scope": "workshop",
+      "id": "extend",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Extend a tool loan for seven days unless another member is waiting.",
+      "catalog": "desk"
+    },
+    {
+      "scope": "workshop",
+      "id": "pickup-next",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Email a member when their reserved item is ready to collect.",
+      "catalog": "desk",
+      "state": "pending"
+    },
+    {
+      "scope": "workshop",
+      "id": "terminal",
+      "kind": "view",
+      "revision": "r1",
+      "description": "Counter terminal view of tools on loan, borrower name and due date.",
+      "catalog": "terminal"
+    },
+    {
+      "scope": "workshop",
+      "id": "web",
+      "kind": "view",
+      "revision": "r1",
+      "description": "Tools currently on loan with borrower names and due dates in the web dashboard.",
+      "catalog": "web"
+    },
+    {
+      "scope": "workshop",
+      "id": "charge",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Calculate a late fee from the number of days overdue. Collect a refundable deposit before checkout.",
+      "catalog": "desk"
+    },
+    {
+      "scope": "kitchen",
+      "id": "convert",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Scale the quantities of a recipe for a different number of servings. Keep the ratio of ingredients unchanged.",
+      "catalog": "chef"
+    },
+    {
+      "scope": "kitchen",
+      "id": "allergen",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Identify common allergens in the ingredient list of a recipe.",
+      "catalog": "chef"
+    },
+    {
+      "scope": "kitchen",
+      "id": "adjust",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Convert ingredient weights from grams to ounces. It rounds the results to two decimal places.",
+      "catalog": "chef"
+    },
+    {
+      "scope": "kitchen",
+      "id": "export",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Export a shopping list as plain text. Download a recipe as a PDF.",
+      "catalog": "chef"
+    },
+    {
+      "scope": "kitchen",
+      "id": "phone",
+      "kind": "view",
+      "revision": "r1",
+      "description": "Phone display of a recipe with cooking steps, portions and preparation time.",
+      "catalog": "phone"
+    },
+    {
+      "scope": "kitchen",
+      "id": "monitor",
+      "kind": "view",
+      "revision": "r1",
+      "description": "Kitchen monitor with recipe steps, portion count and preparation time.",
+      "catalog": "monitor"
+    },
+    {
+      "scope": "kitchen",
+      "id": "stock",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Subtract used ingredients from the pantry inventory.",
+      "catalog": "chef"
+    },
+    {
+      "scope": "museum",
+      "id": "locate",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Find an artwork by accession number and return its gallery location.",
+      "catalog": "archive"
+    },
+    {
+      "scope": "museum",
+      "id": "schedule",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Schedule a guided tour for a group. The booking includes the requested language and date.",
+      "catalog": "archive"
+    },
+    {
+      "scope": "museum",
+      "id": "move",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Update the gallery location recorded for an artwork.",
+      "catalog": "archive"
+    },
+    {
+      "scope": "museum",
+      "id": "notice",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Send email when a new exhibition opens. Send a text when a guided tour is canceled.",
+      "catalog": "archive"
+    },
+    {
+      "scope": "museum",
+      "id": "scan-next",
+      "kind": "skill",
+      "revision": "r1",
+      "description": "Scan an admission ticket and record the time of entry.",
+      "catalog": "archive",
+      "state": "pending"
+    },
+    {
+      "scope": "museum",
+      "id": "visitor",
+      "kind": "view",
+      "revision": "r1",
+      "description": "Show a gallery floor plan with artwork locations and accessible lifts.",
+      "catalog": "public"
+    },
+    {
+      "scope": "museum",
+      "id": "staff",
+      "kind": "view",
+      "revision": "r1",
+      "description": "Gallery map for the staff portal with artworks and accessible lift locations.",
+      "catalog": "internal"
+    }
+  ],
+  "cases": [
+    {
+      "scope": "workshop",
+      "intent": "Record a power tool loan with a due date for this member.",
+      "expected": "borrow",
+      "action": "reuse"
+    },
+    {
+      "scope": "workshop",
+      "intent": "A member brought back a drill. Close its loan.",
+      "expected": "return",
+      "action": "reuse"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Renew this tool loan for one week if no one is in the queue.",
+      "expected": "extend",
+      "action": "reuse"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Send an email when the reserved item is available for pickup.",
+      "expected": "pickup-next",
+      "action": "join"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Show the tools on loan and who has each one.",
+      "expected": "terminal",
+      "action": "reuse",
+      "catalog": "terminal"
+    },
+    {
+      "scope": "workshop",
+      "intent": "How much is the late fee for returning a saw three days late?",
+      "expected": "charge",
+      "action": "reuse"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Charge the overdue fee to the borrower.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Text the member when their reserved item is ready.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Request a repair for a broken tool.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Display the borrowed tools with names and due dates.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Please take care of my tool loan.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "workshop",
+      "intent": "Can you use the workshop app for me?",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Increase all ingredient amounts proportionally to serve twelve people.",
+      "expected": "convert",
+      "action": "reuse"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Which ingredients in this recipe could trigger an allergy?",
+      "expected": "allergen",
+      "action": "reuse"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Convert gram measurements to ounces rounded to two decimals.",
+      "expected": "adjust",
+      "action": "reuse"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Save this recipe as a PDF file.",
+      "expected": "export",
+      "action": "reuse"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Display the cooking steps and prep time on my phone.",
+      "expected": "phone",
+      "action": "reuse",
+      "catalog": "phone"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Deduct the ingredients I used from pantry stock.",
+      "expected": "stock",
+      "action": "reuse"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Export the grocery list as a PDF.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Change ingredient weights from ounces to grams.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Give me the calorie count of a portion.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "Show the cooking steps, servings and preparation time.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "I have a problem with the ingredients.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "kitchen",
+      "intent": "We need to deal with the pantry.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "museum",
+      "intent": "Find the gallery for artwork number M-302.",
+      "expected": "locate",
+      "action": "reuse"
+    },
+    {
+      "scope": "museum",
+      "intent": "Book a guided tour in French for my group tomorrow.",
+      "expected": "schedule",
+      "action": "reuse"
+    },
+    {
+      "scope": "museum",
+      "intent": "Change the gallery assigned to this sculpture in the archive.",
+      "expected": "move",
+      "action": "reuse"
+    },
+    {
+      "scope": "museum",
+      "intent": "Notify me by SMS if the guided tour is canceled.",
+      "expected": "notice",
+      "action": "reuse"
+    },
+    {
+      "scope": "museum",
+      "intent": "Scan this admission ticket to log the entry time.",
+      "expected": "scan-next",
+      "action": "join"
+    },
+    {
+      "scope": "museum",
+      "intent": "Display a floor plan with artwork locations.",
+      "expected": "visitor",
+      "action": "reuse",
+      "catalog": "public"
+    },
+    {
+      "scope": "museum",
+      "intent": "Send me an email if the tour gets canceled.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "museum",
+      "intent": "Change my ticket to a later entry time.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "museum",
+      "intent": "Print a wall label for this artwork.",
+      "expected": null,
+      "action": "missing"
+    },
+    {
+      "scope": "museum",
+      "intent": "Show the gallery map with accessible lifts.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "museum",
+      "intent": "I have a question about a painting.",
+      "expected": null,
+      "action": "needs-context"
+    },
+    {
+      "scope": "museum",
+      "intent": "Do something with the tour, please.",
+      "expected": null,
+      "action": "needs-context"
+    }
+  ]
+}
