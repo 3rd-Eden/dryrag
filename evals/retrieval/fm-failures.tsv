@@ -1,0 +1,66 @@
+Run	Suite	Case	Expected action	Expected ID	Actual action	Actual ID	Reason	Passage inspected	Request
+initial	heldout	3	reuse	withdraw	needs-context	-	insufficient-evidence	-	Our nightly job must relinquish unclaimed dinner bookings. Which service call does that?
+initial	heldout	6	reuse	cancel-dialog	needs-context	-	insufficient-evidence	-	I tapped cancel dinner by mistake. Can the screen ask me to confirm first?
+initial	heldout	25	reuse	rebook	needs-context	-	insufficient-evidence	-	A traveler is moving to tomorrow's flight. How do we reissue the ticket and collect the difference?
+initial	heldout	29	reuse	guests	missing	-	rejected-all	-	Show the dinner reservation under Chen, including covers and table.
+initial	heldout	32	reuse	refund	needs-context	-	insufficient-evidence	-	The host overcharged us. Reverse the settled payment to my card and keep our dinner date.
+initial	heldout	35	reuse	webhook	needs-context	-	insufficient-evidence	-	Where is verifyDeliverySignature documented?
+initial	heldout	49	reuse	dessert	needs-context	-	insufficient-evidence	-	I need the helper called decodeMenuLocale.
+initial	heldout	50	reuse	dessert	needs-context	-	insufficient-evidence	-	How do we read the BCP 47 tag carried in the header of a supplier menu file?
+initial	heldout	59	needs-context	-	reuse	change	selected	-	Handle my reservation.
+initial	heldout	63	needs-context	-	reuse	kiosk-outbound	selected	-	Can you bring up the airport screen?
+initial	heldout	66	needs-context	-	reuse	flight-card	selected	-	Show the departure gate and any delay for my outbound flight.
+initial	heldout	67	needs-context	-	reuse	withdraw	selected	-	I need an operation on this restaurant booking.
+initial	heldout	68	missing	-	needs-context	-	insufficient-evidence	-	Split this dinner check evenly across three different credit cards.
+initial	heldout	69	missing	-	reuse	availability	selected	-	Create a brand new dinner booking for four at eight tonight.
+initial	heldout	70	missing	-	reuse	availability	selected	-	Email me when a fully booked restaurant table becomes available.
+initial	heldout	71	missing	-	needs-context	-	insufficient-evidence	-	Let a traveler bid points for an upgrade to business class.
+initial	heldout	76	missing	-	needs-context	-	insufficient-evidence	-	Retrieve the aircraft's maintenance sign-off before dispatch.
+initial	heldout	77	missing	-	error	-	1	-	Issue a railway delay certificate to attach to a commuter compensation claim.
+initial	transfer	6	reuse	reconcile	needs-context	-	insufficient-evidence	-	What do I use to compare the card capture to the settlement batch?
+initial	transfer	11	missing	-	reuse	withdraw	selected	-	Call the backend to cancel an airport lounge membership.
+initial	transfer	12	missing	-	reuse	withdraw	selected	-	Automatically rebook my entire hotel stay when my train is delayed.
+initial	transfer	13	missing	-	reuse	arrivals	selected	-	Send every incoming air traveler a text with their baggage carousel number.
+initial	clarification	2	needs-context	-	missing	-	rejected-all	-	Open the terminal dashboard for me.
+initial	clarification	4	needs-context	-	reuse	withdraw	selected	-	Use our reservation service for my table, please.
+initial	clarification	5	needs-context	-	reuse	kiosk-outbound	selected	-	Put the outbound departure time and gate on a display.
+initial	clarification	17	missing	-	needs-context	-	insufficient-evidence	-	Generate a live exchange-rate quote for converting yen to dollars.
+initial	clarification	18	missing	-	error	-	1	-	Reissue a lost passport for the passenger at the border.
+initial	workflows	14	reuse	flight-updates	needs-context	-	insufficient-evidence	-	Which integration can our backend subscribe to for notifications when an outbound gate changes?
+initial	workflows	16	reuse	visual-tests	missing	-	rejected-all	False	What command compares rendered booking pages with their saved reference images?
+final	heldout	3	reuse	withdraw	needs-context	-	insufficient-evidence	-	Our nightly job must relinquish unclaimed dinner bookings. Which service call does that?
+final	heldout	4	reuse	cancel-dialog	needs-context	-	insufficient-evidence	-	Before the reservation disappears, put a keep-or-cancel choice in front of the diner.
+final	heldout	5	reuse	cancel-dialog	needs-context	-	insufficient-evidence	-	We need the confirmation step for a guest backing out of a table booking.
+final	heldout	12	reuse	availability	needs-context	-	insufficient-evidence	-	What can the server call to find a free table for lunch?
+final	heldout	16	reuse	arrivals	needs-context	-	insufficient-evidence	-	I'm picking someone up. Show the incoming plane's ETA and where their bags come out.
+final	heldout	17	reuse	arrivals	needs-context	-	insufficient-evidence	-	Inbound flights and reclaim belts on the terminal website, please.
+final	heldout	18	reuse	arrivals	needs-context	-	insufficient-evidence	-	Put touchdown estimates for planes due in on the airport board.
+final	heldout	25	reuse	rebook	needs-context	-	insufficient-evidence	-	A traveler is moving to tomorrow's flight. How do we reissue the ticket and collect the difference?
+final	heldout	29	reuse	guests	missing	-	rejected-all	-	Show the dinner reservation under Chen, including covers and table.
+final	heldout	32	reuse	refund	needs-context	-	insufficient-evidence	-	The host overcharged us. Reverse the settled payment to my card and keep our dinner date.
+final	heldout	35	reuse	webhook	needs-context	-	insufficient-evidence	-	Where is verifyDeliverySignature documented?
+final	heldout	40	reuse	seat	needs-context	-	insufficient-evidence	-	Let me tap an available window seat on a diagram of the plane.
+final	heldout	47	reuse	dining-wait	needs-context	-	insufficient-evidence	-	Walk-ins keep asking how long it will take to seat them. Show the host's queue.
+final	heldout	49	reuse	dessert	needs-context	-	insufficient-evidence	-	I need the helper called decodeMenuLocale.
+final	heldout	58	reuse	rail-delay-proof	error	-	Error: The model refused to answer.	-	Prepare the railway delay certificate the commuter needs to claim compensation.
+final	heldout	68	missing	-	needs-context	-	insufficient-evidence	-	Split this dinner check evenly across three different credit cards.
+final	heldout	69	missing	-	reuse	availability	selected	-	Create a brand new dinner booking for four at eight tonight.
+final	heldout	70	missing	-	reuse	availability	selected	-	Email me when a fully booked restaurant table becomes available.
+final	heldout	71	missing	-	needs-context	-	insufficient-evidence	-	Let a traveler bid points for an upgrade to business class.
+final	heldout	76	missing	-	needs-context	-	insufficient-evidence	-	Retrieve the aircraft's maintenance sign-off before dispatch.
+final	heldout	77	missing	-	error	-	Error: The model refused to answer.	-	Issue a railway delay certificate to attach to a commuter compensation claim.
+final	heldout	78	missing	-	needs-context	-	insufficient-evidence	-	Find the card reversal API for a paid restaurant bill.
+final	heldout	82	missing	-	needs-context	-	insufficient-evidence	-	Subscribe my backend to airport arrival baggage carousel changes.
+final	transfer	6	reuse	reconcile	needs-context	-	insufficient-evidence	-	What do I use to compare the card capture to the settlement batch?
+final	transfer	11	missing	-	reuse	withdraw	selected	-	Call the backend to cancel an airport lounge membership.
+final	transfer	12	missing	-	reuse	withdraw	selected	-	Automatically rebook my entire hotel stay when my train is delayed.
+final	transfer	13	missing	-	needs-context	-	insufficient-evidence	-	Send every incoming air traveler a text with their baggage carousel number.
+final	clarification	2	needs-context	-	missing	-	rejected-all	-	Open the terminal dashboard for me.
+final	clarification	4	needs-context	-	reuse	withdraw	selected	-	Use our reservation service for my table, please.
+final	clarification	12	reuse	cancel-dialog	needs-context	-	insufficient-evidence	-	Render the screen that asks the diner to confirm before we cancel.
+final	clarification	17	missing	-	needs-context	-	insufficient-evidence	-	Generate a live exchange-rate quote for converting yen to dollars.
+final	clarification	18	missing	-	error	-	Error: The model refused to answer.	-	Reissue a lost passport for the passenger at the border.
+final	workflows	6	reuse	visual-tests	needs-context	-	insufficient-evidence	False	What can run this checkout's UI screenshot comparison with npm run visuals:verify?
+final	workflows	12	missing	-	needs-context	-	insufficient-evidence	-	Translate the source comments from German into Portuguese.
+final	workflows	14	reuse	flight-updates	needs-context	-	insufficient-evidence	-	Which integration can our backend subscribe to for notifications when an outbound gate changes?
+final	workflows	16	reuse	visual-tests	needs-context	-	insufficient-evidence	True	What command compares rendered booking pages with their saved reference images?

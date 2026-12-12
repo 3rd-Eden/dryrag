@@ -52,7 +52,11 @@ function recordUsage(usage) {
   outputTokens = outputTokens === null || usage?.output_tokens == null ? null : outputTokens + usage.output_tokens
 }
 
-if (provider === 'openai') {
+if (provider === 'fm') {
+  const { fmJudge } = await import('dryrag/decisions/fm')
+  const { createEvaluator } = await import('fm-decisions')
+  judge = fmJudge(createEvaluator({ onUsage: recordUsage }))
+} else if (provider === 'openai') {
   const { default: OpenAI } = await import('openai')
   judge = openaiJudge(new OpenAI({ maxRetries: 0 }), process.env.DRYRAG_MODEL, recordUsage)
 } else if (provider === 'jev') {
@@ -91,7 +95,7 @@ if (provider === 'openai') {
   throw new Error('Unknown DRYRAG_JUDGE profile')
 }
 
-const requireQuestions = provider === 'local-intent' || suite === 'clarification'
+const requireQuestions = provider === 'fm' || provider === 'local-intent' || suite === 'clarification'
 const cases = []
 for (const { expected, action, requiresPassage, ...request } of fixture.cases) {
   if (expected) {
@@ -131,6 +135,7 @@ for (const profile of profiles) {
   let controlsCorrect = 0
   const ambiguous = cases.filter(item => item.action === 'needs-context').length
   let clarifications = 0
+  let providerErrors = 0
   let wrongCreations = 0
   let wrongSelections = 0
   let needlessAbstentions = 0
@@ -171,7 +176,16 @@ for (const profile of profiles) {
       }
     })
     const started = performance.now()
-    const result = await rag.search(request)
+    let result
+    try {
+      result = await rag.search(request)
+    } catch (error) {
+      if (provider !== 'fm') throw error
+      // Count this case as a failure. Never turn a failed inference into a miss.
+      providerErrors++
+      result = { action: 'error', reason: error.stderr?.trim().split('\n')[0].slice(0, 180) ||
+        error.code || error.name, evidenceTokens: 0 }
+    }
     latency.push(retrieveMs + performance.now() - started)
     maxEvidence = Math.max(maxEvidence, result.evidenceTokens)
     const ok = result.action === action && (result.match?.id ?? null) === expected
@@ -189,7 +203,7 @@ for (const profile of profiles) {
     }))
   }
   latency.sort((a, b) => a - b)
-  const meetsGate = !!judge && recalled >= answerable.length * 0.95 && correct >= answerable.length * 0.9 &&
+  const meetsGate = !!judge && !providerErrors && recalled >= answerable.length * 0.95 && correct >= answerable.length * 0.9 &&
     lostMatches === 0 && verifiedPassages === requiredPassages &&
     controlsCorrect === controls && maxEvidence <= 2000 && wrongCreations === 0 &&
     (!requireQuestions || clarifications === ambiguous)
@@ -201,7 +215,7 @@ for (const profile of profiles) {
     estimatedFees = (inputTokens * Number(inputPrice) + outputTokens * Number(outputPrice)) / 1e6
   }
   console.log(JSON.stringify({
-    suite, profile, correct, controlsCorrect, ambiguous, clarifications, requiredPassages, verifiedPassages,
+    suite, profile, ...(provider === 'fm' && { providerErrors }), correct, controlsCorrect, ambiguous, clarifications, requiredPassages, verifiedPassages,
     protectedMatches: protectedMatches.size, lostMatches, wrongCreations, wrongSelections, needlessAbstentions, maxEvidence, calls,
     inputTokens, outputTokens, p95ms: Math.round(latency[Math.ceil(latency.length * 0.95) - 1]),
     remoteCalls: hosted ? calls : 0, estimatedFees,

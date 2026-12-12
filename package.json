@@ -35,6 +35,7 @@
     "./mcp": "./src/mcp.js",
     "./etcd": "./src/etcd.js",
     "./git": "./src/git.js",
+    "./decisions/fm": "./examples/decisions/fm.mjs",
     "./decisions/intent": "./examples/decisions/intent.mjs",
     "./examples/ui": "./examples/ui.mjs",
     "./examples/skill": "./examples/skill.mjs",
@@ -70,6 +71,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@typesafe-ai/sdk": "^0.7.0",
     "etcd3": "^1.1.2",
+    "fm-decisions": "file:packages/fm-decisions",
     "ini": "^7.0.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-to-string": "^4.0.0",
@@ -91,6 +93,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "@typesafe-ai/sdk": "^0.7.0",
     "etcd3": "^1.1.2",
+    "fm-decisions": "^0.1.0",
     "ini": "^7.0.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-to-string": "^4.0.0",
@@ -122,6 +125,9 @@
       "optional": true
     },
     "etcd3": {
+      "optional": true
+    },
+    "fm-decisions": {
       "optional": true
     },
     "@json-render/core": {

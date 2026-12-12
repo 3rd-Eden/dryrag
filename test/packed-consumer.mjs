@@ -110,3 +110,29 @@ test('gitPlugin projects readable skill trees alongside an independently package
   assert.equal(await seedGit.show(['HEAD:skills/track/SKILL.md']), 'Follow the parcel.')
 })
 
+
+test('installed FM evaluator works as an optional plugin or direct judge with independent storage', async t => {
+  const { createEvaluator } = await import('fm-decisions')
+  const { fmPlugin, fmJudge } = await import('dryrag/decisions/fm')
+  const evaluator = createEvaluator({ client({ stage }) {
+    if (stage === 'goal') return { goal: 'specific' }
+    if (stage === 'screen') return { pick: 'option0' }
+    return { quote: draft.description, verdict: 'supported' }
+  } })
+  for (const options of [
+    { judge: fmJudge(evaluator), plugins: [companyStorage, oramaPlugin] },
+    { plugins: async host => {
+      host.use(companyStorage)
+      host.use(oramaPlugin)
+      host.use(fmPlugin, { evaluator })
+    } }
+  ]) {
+    const library = await createDryrag({ ...options, validate() {},
+      withClaim: (_id, work) => locks.request('fm-consumer', () => work()) })
+    t.after(() => library.close())
+    const { artifact } = await library.cas({ scope: 'warehouse', id: 'track', expected: null, artifact: draft })
+    const found = await library.search({ scope: 'warehouse', intent: draft.description })
+    assert.equal(found.match.revision, artifact.revision)
+    assert.equal(found.evidence, draft.description)
+  }
+})

@@ -1,0 +1,11 @@
+{
+  "name": "fm-decisions",
+  "version": "0.1.0",
+  "description": "Check evidence and compare choices with Apple's on-device Foundation Models CLI.",
+  "type": "module",
+  "exports": "./index.js",
+  "files": ["index.js"],
+  "engines": { "node": ">=26" },
+  "license": "MIT",
+  "scripts": { "test": "node --test" }
+}

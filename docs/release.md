@@ -43,6 +43,54 @@ The release command also checks every previously correct artifact ID and action 
 
 The workflow fixture contains synthetic records and labels. Its frozen SHA-256 is `fd4280e609506c1a3777bcbe5922230310be0589cc3be4a84313aa3215e3cc2a`. The workflow suite complements the two executable generation benchmarks. The release gate measures search outcomes. The benchmarks also execute generation, reuse and repair.
 
+## Apple Foundation Models
+
+**Experimental on 12 December 2026.** The FM judge did not pass the release checks. Review the [failed cases from both runs](../evals/retrieval/fm-failures.tsv) before using it. A false match can reuse the wrong artifact. A false miss can start an unnecessary generation. Prefer `search` with human review for uncertain matches.
+
+Run from the checkout on a Mac with the system model available.
+
+```sh
+fm models
+DRYRAG_JUDGE=fm DRYRAG_PROFILE=direct DRYRAG_TRACE=1 npm run eval:release
+```
+
+Both runs used AFM 3 Core Advanced through `fm respond --model system --greedy` on macOS 27.2.1 (26B131), Node.js 26.13.1 and the direct retrieval profile. The evaluator used a 4,096-token context allowance. DRYRAG kept its separate 2,000-token evidence limit. Only the on-device model handled decisions. The CLI does not report completion token counts.
+
+The first run produced 107 correct outcomes in 136 cases. It made 11 wrong selections, returned three false misses and verified two of three required passages. The second version also checks sources when the model rejects a batch from its summaries. It checks other catalogs before accepting a target. We adjusted the intent prompt to recognize questions that name a specific task.
+
+**The final run answered 100 of 136 cases correctly (73.5%).** All four suites failed the release criteria. The revised judge made five wrong selections and returned two false misses. It asked for more context on 18 answerable requests. We kept the stricter checks because they reduced incorrect reuse and generation decisions, although they also reduced the total number of correct answers.
+
+| Suite | Matches | Controls | Clarifying questions | Completed model calls | Search p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| heldout | 43/58 | 18/26 | 9/9 | 308 | 5,305 ms |
+| transfer | 6/7 | 4/7 | 3/3 | 52 | 8,978 ms |
+| clarification | 8/9 | 7/11 | 5/7 | 78 | 6,035 ms |
+| workflows | 10/13 | 4/5 | 2/2 | 48 | 4,320 ms |
+
+The final run retained 57 of the 72 baseline matches. Peak evidence was 1,264 tokens. The model refused three requests. The runner counted those errors as failures. The judge passed one of three required passage checks. For one screenshot request it inspected the right passage but asked for clarification. For the other it asked for clarification before the read.
+
+A separate delivery check exposed a remaining risk. When the evidence said that SMS timing was unspecified, the evaluator could still select that service for a request to send SMS after delivery. A verbatim quote confirms the source of the text. It cannot guarantee that the model interpreted it correctly.
+
+Keep the integration experimental until all four suites pass on a single fixed model and profile. Rerun after changing model variants or system versions.
+
+### Local generation checks
+
+The json-render and repository testing skill workflows each passed in three configurations. We ran the FM judge alone, the FM generator alone and both together. The UI workflow made three generation calls and the skill workflow made two. Both reused an existing revision and validated a later revision before publication.
+
+In the first UI trial, the model generated detail nodes but left the root’s children empty. Validation rejected all three outputs. We constrained the child count and names and supplied the exact child list. The next trial passed. The two skill cases passed on the first trial.
+
+The table shows separate CLI token estimates for the input with its schema and for the complete reply in those successful trials. Each revision trial used a known valid previous artifact. The end-to-end runs then used the previous generated revision.
+
+| Request | Input and schema | Reply |
+| --- | ---: | ---: |
+| Flight view | 1,162 | 230 |
+| Restaurant view | 802 | 110 |
+| Restaurant revision | 1,014 | 151 |
+| Repository testing skill | 386 | 130 |
+| Skill revision | 578 | 139 |
+
+The package documentation prompt for the DRYRAG checkout already needed 7,096 tokens before a reply. The preflight check rejected it. Keep the existing generators for that workflow.
+
 ## Local result on 22 November 2026
 
 On Node 26.13.1, the direct Qwen3.5-9B judge passed all 136 requests with live inference. The run used Q4_K_M model revision `3885219b6810b007914f3a7950a8d1b469d598a5`, llama.cpp b12553, temperature zero and thinking disabled.

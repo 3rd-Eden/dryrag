@@ -10,10 +10,19 @@ const consumer = await mkdtemp(join(tmpdir(), 'dryrag-consumer-'))
 try {
   const manifest = JSON.parse(await readFile(join(root, 'package.json')))
   const tarballs = []
-  for (const cwd of [root, join(root, 'test/fixtures/consumer-memory')]) {
+  for (const cwd of [root, join(root, 'test/fixtures/consumer-memory'), join(root, 'packages/fm-decisions')]) {
     const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', consumer], { cwd })
     tarballs.push(join(consumer, JSON.parse(stdout)[0].filename))
   }
+  // The evaluator must work before the parent directory contains DRYRAG or any host packages.
+  const standalone = join(consumer, 'standalone')
+  await mkdir(standalone)
+  await writeFile(join(standalone, 'package.json'), JSON.stringify({ type: 'module', private: true }))
+  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', tarballs[2]], { cwd: standalone })
+  await cp(join(root, 'packages/fm-decisions/evaluator.test.js'), join(standalone, 'evaluator.test.js'))
+  const independent = await run(process.execPath, ['--test', 'evaluator.test.js'], { cwd: standalone })
+  process.stdout.write(independent.stdout)
+
   // Import and search before installing any of the host's optional integrations.
   await writeFile(join(consumer, 'package.json'), JSON.stringify({ name: 'dryrag-consumer', type: 'module', private: true }))
   await run('npm', ['install', '--no-audit', '--no-fund', tarballs[0]], { cwd: consumer })
@@ -24,7 +33,7 @@ try {
   const hostPackages = ['@json-render/core', '@json-render/react', '@modelcontextprotocol/client',
     '@modelcontextprotocol/server', '@typesafe-ai/sdk', 'ini', 'openai', 'proper-lockfile', 'react', 'react-dom', 'simple-git', 'smol-toml', 'mdast-util-from-markdown', 'mdast-util-to-string', 'micromatch', 'semver', 'unstorage', 'yaml']
   const dependencies = hostPackages.map(pkg => pkg + '@' + manifest.devDependencies[pkg])
-  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...dependencies, tarballs[1]], { cwd: consumer })
+  await run('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', ...dependencies, tarballs[1], tarballs[2]], { cwd: consumer })
 
   const tests = ['decisions.test.js', 'passages.test.js', 'ui-e2e.test.js', 'skill-e2e.test.js', 'project-skills.test.js', 'mcp.test.js', 'packed-consumer.mjs']
   for (const path of [...tests, 'fixtures/mcp-host.mjs']) {

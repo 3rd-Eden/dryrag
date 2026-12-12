@@ -41,9 +41,28 @@ try {
 
 Use `plugins: [pluginA, pluginB]` for plugins with default settings. Existing Avvio applications can set `app.dryragOptions = artifactOptions(settings)` with `artifactOptions` from `dryrag/plugins`, use the same plugins and read `app.library` after `app.ready()`. The package exports the native `avvio` function from `dryrag/plugins`. The settings bind storage and claim providers once. Competing providers fail startup because a claim must commit to the same authority that serves reads. Let the application close clients it supplies. Plugins register cleanup for resources they create. Await background publication before closing the host.
 
-The bundled plugins are `diskPlugin` (`{ directory }`), `etcdPlugin` (`{ client, namespace, ttl, waitMs }`), `gitPlugin` (publisher options), `oramaPlugin` (retrieval options), and `mcpPlugin` (server options). The three judge plugins are `intentPlugin`, `jevPlugin`, and `openaiPlugin`. Each takes `{ client, model, onUsage, budget }`. Import each plugin from the same ESM subpath as its factory in the table below. Install the optional dependencies for the integrations you choose.
+The bundled plugins are `diskPlugin` (`{ directory }`), `etcdPlugin` (`{ client, namespace, ttl, waitMs }`), `gitPlugin` (publisher options), `oramaPlugin` (retrieval options), and `mcpPlugin` (server options). The judge plugins `intentPlugin`, `jevPlugin` and `openaiPlugin` take `{ client, model, onUsage, budget }`. The experimental `fmPlugin` takes `{ evaluator }`. Import each plugin from the same ESM subpath as its factory in the table below. Install the optional dependencies for the integrations you choose.
 
 To migrate a plugin written for the prototype's `definePlugin({ provides })` API, export an Avvio function that assigns those library options to `host.dryragOptions`. Replace `await diskPlugin(directory)` with `host.use(diskPlugin, { directory })`. Await `createDryrag({ plugins })` before calling library methods. A loaded MCP interface is available as `host.mcp`.
+
+## Apple Foundation Models
+
+Run `npm install fm-decisions@^0.1.0` in the host application to install the [standalone evaluator](https://www.npmjs.com/package/fm-decisions). Register the judge before binding the library. You can also pass `judge: fmJudge(evaluator)` directly. Applications that use other judges can omit the evaluator.
+
+```js
+import { createDryrag } from 'dryrag'
+import { fmPlugin } from 'dryrag/decisions/fm'
+import { createEvaluator } from 'fm-decisions'
+
+const evaluator = createEvaluator({ contextTokens: 4096 })
+const library = await createDryrag({
+  retrieval,
+  readExcerpt,
+  plugins: async host => { host.use(fmPlugin, { evaluator }) }
+})
+```
+
+The evaluator knows which choice fits the request. It cannot authorize a pinned read or confirm that a candidate belongs to a catalog. `fmJudge` binds source IDs to the offered revision, checks quotes, and asks for a target if another catalog also fits. `fmPlugin` installs the judge on the artifact options before Avvio starts the library.
 
 ## Use a storage driver
 
@@ -118,6 +137,7 @@ An exclusive local claim can call `work()` with no guard when every writer uses 
 | `createEtcdStore` from `dryrag/etcd` | Supply your etcd3 client and pass the returned storage and fenced claim to the library. |
 | `createGitPublisher` from `dryrag/git` | Pass the returned `publisher` alongside the storage and coordination options. |
 | `createRetrieval` from `dryrag/orama` | Use the default storage index, configure `retrievalOptions`, or supply your own `retrieval` client. |
+| `fmJudge` and `fmPlugin` from `dryrag/decisions/fm` | Supply an evaluator with a `decide` method. |
 | `intentJudge`, `jevJudge`, `openaiJudge` from their `dryrag/decisions/*` subpaths | Pass your configured client and use the returned `judge` function. |
 | `createDryragMcpServer` from `dryrag/mcp` | Supply the composed library, authorized scope and instructions. The host connects and closes the SDK transport. |
 
