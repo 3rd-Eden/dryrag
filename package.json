@@ -16,7 +16,7 @@
   "author": "Arnout Kazemier",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js packages/fm-profile/*.test.js",
+    "test": "node --test test/*.test.js packages/fm-profile/*.test.js packages/fm-decisions/*.test.js",
     "eval:retrieval": "node --env-file-if-exists=.env evals/retrieval/run.mjs",
     "eval:probe": "node --env-file-if-exists=.env evals/retrieval/probe.mjs",
     "example:ui": "node --env-file-if-exists=.env examples/benchmarks.mjs ui",
