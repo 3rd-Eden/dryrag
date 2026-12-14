@@ -1,6 +1,7 @@
 # fm-decisions
 
-Experimental Node.js 26 ESM package for comparing choices with evidence on a Mac.
+This experimental ESM package compares choices with evidence on a Mac.
+Use Node.js 22.12.0 or later.
 Use `fm models` on macOS 27 or later to check that the system model is available.
 The default client uses Apple’s `/usr/bin/fm` directly. No server, API key or DRYRAG
 installation is required.
