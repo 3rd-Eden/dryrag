@@ -4,9 +4,13 @@
 
 **Your agent already wrote that `SKILL.md`. Let the next one use it.**
 
-DRYRAG is a Node.js library for agents that start with an empty context window. They can search for files from earlier runs, reuse them and revise them when the source changes. A new booking can use the same flight view. A new test command needs an update to the testing skill.
+DRYRAG is a Node.js library that lets agents share files across runs. An agent can start with an empty conversation, find a testing skill and use it immediately. When the test command changes, the next agent can revise the skill. If two agents need the same update, they can [share the work](#share-work-across-agents).
 
-DRYRAG stores each set of files as an artifact with a description, an ID and a revision. Search returns short summaries. An agent can inspect a passage before it reads the full files. Your app supplies the generator, the validator and the rule for when to reuse a file.
+DRYRAG keeps the files, their descriptions and their revision history in a store you choose. Your app supplies the generator, checks its output and decides what makes a revision fresh.
+
+- Use [`search`](#find-an-artifact) to find candidates without generating anything.
+- Use [`resolve`](#use-the-artifact-library) to get usable files. DRYRAG checks for existing work before it calls your generator.
+- Use [MCP](#connect-an-mcp-host) to let an agent inspect a passage before it requests the full artifact.
 
 ## Install
 
@@ -18,7 +22,9 @@ npm install dryrag 'unstorage@^2.0.0-beta.0' proper-lockfile
 
 ## Quick start
 
-**Three trips to the laundry. Two calls to the generator.** A shirt needs a care label. The next shift asks for the same label. Then the wash temperature changes.
+**Change the input that matters and keep the same key.** The first process creates a file. The next one gets the same revision without calling your generator. The third changes one requirement and gets a new revision.
+
+At the laundry counter, that requirement is the wash temperature.
 
 ![Three Node.js processes create a 30°C label, reuse it and revise it to 40°C. Only the first and third print Making a label.](assets/label.gif "Each run opens the same directory.")
 
@@ -83,32 +89,17 @@ Making a label
 revised Wash at 40°C
 ```
 
-Keep `scope` and `key` stable. The temperature belongs in `source` because it can change. If you put it in the key, you get two labels with separate histories. Run the last command again and DRYRAG reuses the 40°C revision.
-
-For a repository skill, use the same pattern. Put the repository and task in the identity. Compare the inputs that affect the skill in `assess`. An unrelated edit can leave it fresh.
-
-<details>
-<summary>What if two agents ask for the same label at once?</summary>
-
-In a fresh directory with `label.mjs`, start two processes in a POSIX shell.
-
-```sh
-node label.mjs 30 &
-node label.mjs 30 &
-wait
-```
-
-You should see `Making a label` once, one `created` and one `reused`. Either process can win. The disk adapter locks the same key for both processes. The second process checks the saved revision after it gets the lock. Both processes must use the same directory on the same host.
-
-</details>
+For a testing skill, use the repository and task to identify the work. Save the test command in `source` and check it in `assess`. An unrelated edit can leave the skill fresh.
 
 ## Use the artifact library
 
-<img align="right" width="132" src="assets/library.png" alt="The clerk files a care label in a drawer full of earlier revisions.">
+![One artifact, two revisions. The clerk retrieves both the 30°C and 40°C labels from the same drawer.](assets/archive.jpg "A stable key keeps the revision history together.")
 
-**One shirt, one drawer, two labels.** The `crew-shirt` key identifies the drawer in the `laundry` scope. Each label has its own revision ID.
+**The key identifies the work. A revision identifies one version of the files.** Use the same `scope` and `key` across runs. Put changing inputs in `source`. If the temperature were part of the key, the two labels would have separate histories.
 
-Use `resolve` when you want the files. Check `result.status` before you use them. A `ready` result contains `action` and the complete `artifact`. To read that exact revision later, keep its `scope`, `id` and `revision`.
+An artifact contains a description and a set of named files. Call `resolve` to get the artifact for a request. Check `result.status` before using it. A `ready` result contains the complete `artifact` and the `action` that produced it.
+
+Your application controls three decisions.
 
 - `generate({ request, previous, reason })` returns a description and a map of file names to text. Include `source` if you need it to check freshness.
 - `validate({ request, artifact })` must throw if a new revision fails your checks. DRYRAG requires a validator before generation.
@@ -163,11 +154,11 @@ Background delivery occurs after validation and acceptance of the staged bytes. 
 
 ## Find an artifact
 
-<img align="right" width="133" src="assets/search.png" alt="The clerk examines a care label through a magnifying glass.">
-
-**Which label did we use yesterday?** Search for `crew-shirt`. The match points to the current label. Read that revision and follow its `parentRevision` to find the previous one.
+**A search match tells you where to look. It does not certify freshness.** Use `check` to ask whether a stored artifact is current, or `resolve` to let DRYRAG act on that assessment.
 
 Supply a scope and either an exact key or an intent. An exact key can select a revision without a model call. With an intent and no judge, the agent reviews the candidates.
+
+To reproduce what an earlier agent saw, save the artifact’s `scope`, `id` and `revision` and pass them to `read`. Without a revision, `read` returns the current files. You can also follow `parentRevision` back one step.
 
 <details>
 <summary>Read both labels from the quick start</summary>
@@ -275,11 +266,32 @@ Include `files` and `passages` in the generator result or CAS draft. The validat
 
 </details>
 
+## Share work across agents
+
+**Two agents can both see a miss and still make just one generator call.** A search alone cannot prevent a race. With `resolve`, the disk adapter gives one process at a time the right to update the same artifact.
+
+![Agent A claims the work, generates a revision and publishes it. Agent B waits, checks the new revision and reuses it when fresh.](assets/shared-work.png "Two processes share a directory, scope and key.")
+
+The second agent checks the revision **after it gets the lock**. If `assess` returns `fresh`, both agents receive the same files and revision ID. If the first result is already stale for the second request, DRYRAG can generate another revision.
+
+Use the same directory, scope and key on one host. Different keys can trigger separate work. For workers on different hosts, use a [shared coordinator](#storage-and-publication).
+
+<details>
+<summary>Run two processes against an empty store</summary>
+
+Start in a fresh directory with `label.mjs` and the quick start dependencies. Run these commands in a POSIX shell.
+
+```sh
+node label.mjs 30 &
+node label.mjs 30 &
+wait
+```
+
+Either process can win. Look for one `Making a label` line, one `created` and one `reused`. Run `node label.mjs 40` next. The key stays the same, but the freshness check now calls for a revision.
+
+</details>
+
 ## Find packages by capability
-
-<img align="right" width="127" src="assets/packages.png" alt="The clerk balances a stack of parcels with different tags.">
-
-**Which package registers middleware?** Search by what a package does when you can’t remember its name.
 
 The `dryrag/examples/project-skills` export turns committed package sources into a searchable library of `SKILL.md` files and references. An agent can read the matching passage without a checkout. To refresh the skill, provide the checkout.
 
@@ -332,11 +344,17 @@ The skill records its original `createdAt`, the current revision's `generatedAt`
 
 ## Connect an MCP host
 
-<img align="right" width="145" src="assets/mcp.png" alt="The clerk hands one card across the counter to a robot.">
+**How much of the file enters the agent’s context?** With `dryrag/mcp`, the agent can look at a summary, inspect one passage or request the complete artifact. Bind the server to one authorized scope.
 
-**The agent only needs the temperature.** With the label ID and revision, it can inspect just `40°C`. The rest of the label stays behind the counter until the agent asks for it.
+![A robot asks how hot to wash a shirt. The clerk finds 40°C in the label and hands back only those four characters.](assets/inspect.jpg "Inspect a span of a pinned revision.")
 
-Use `dryrag/mcp` to bind a server to one authorized scope. Search returns up to three summaries. The default evidence limit is 2,000 tokens per response. Full file delivery has a separate payload.
+| Tool | What the agent receives |
+| --- | --- |
+| `search` | Up to three candidate summaries. An exact match includes a reference to the revision. |
+| `inspect` | Just the selected span. For `label.txt`, offsets `[8, 12]` return `40°C`. |
+| `read` | The complete artifact, including `label.txt` with `Wash at 40°C`. |
+
+The default evidence limit is 2,000 tokens per response. Full delivery through `read` has a separate payload. A small excerpt saves context. A client with `read` access can still request the whole file.
 
 <details>
 <summary>Give an MCP client read-only access to the laundry</summary>
@@ -402,9 +420,9 @@ The server limits each evidence response to 2,000 tokens by default. Configure t
 
 <img align="right" width="132" src="assets/judge.png" alt="The clerk wonders which of two care tags to choose, 30°C or 40°C.">
 
-**“The usual label, please.”** Two shirts, two wash temperatures. A judge can ask “Which shirt?” before the agent picks a label.
+An intent can match more than one artifact. A judge can select a candidate, ask for more context or report a miss. For example, “the usual label” might need a follow-up question if two shirts have different care instructions.
 
-For an intent search, a judge can select a candidate, ask for more context or report a miss. The default budget is 2,000 tokens of evidence across a search. The host can supply a judge or make the decision itself.
+The default budget is 2,000 tokens of evidence across a search. The host can supply a judge or make the decision itself.
 
 <details>
 <summary>Use OpenAI, Jev or your own judge</summary>
@@ -497,11 +515,13 @@ MCP clients follow the same flow. Read the JSON result from the tool response, t
 
 ## Storage and publication
 
-<img align="right" width="145" src="assets/publish.png" alt="The clerk posts an envelope with the finished label.">
+**When can another agent see the new revision?** By default, `resolve` waits for publication. Background mode can return a validated artifact to the caller while publication is still pending. Keep the `persistence` promise alive and check its outcome.
 
-**Who gets the new label?** On one host, the next shift can open the same directory with the disk adapter. For distributed writes, all workers need the same transactional authority.
+On one host, the disk adapter coordinates writers through a shared directory. For distributed writes, all workers need the same transactional authority.
 
-To send the files to a repository, use the Git publisher. It can commit directly or open a pull request. With a pull request, readers of the target branch see the new label after the merge. See the [plugin guide](docs/plugins.md) for providers and dependencies.
+<img align="right" width="118" src="assets/publish.png" alt="The clerk sends the finished label on its way.">
+
+The Git publisher can commit directly or open a pull request. With a pull request, readers of the target branch see the new revision after the merge. See the [plugin guide](docs/plugins.md) for providers and dependencies.
 
 <details>
 <summary>Load native Avvio plugins</summary>
